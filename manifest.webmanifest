@@ -1,0 +1,2 @@
+{ "name": "Gestor escolar", "short_name": "Gestor", "start_url": "./index.html", "scope": "./", "display": "standalone", "lang": "es", "background_color": "#005f99", "theme_color": "#005f99",
+  "icons": [ { "src": "images/icono-192.png", "sizes": "192x192", "type": "image/png" }, { "src": "images/icono-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" } ] }

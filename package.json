@@ -1,0 +1,14 @@
+{
+  "name": "gestor-nube",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Gestor escolar multi-institución: notas, asistencia, disciplina, horarios y consulta en línea (Supabase)",
+  "type": "module",
+  "scripts": {
+    "dev": "node herramientas/dev.mjs",
+    "movil": "node herramientas/dev.mjs --red"
+  },
+  "engines": {
+    "node": ">=18.17"
+  }
+}
