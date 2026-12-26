@@ -13,6 +13,7 @@
   };
   G.guardarLocal = (k, v) => { try { localStorage.setItem('gestor-' + k, JSON.stringify(v)); } catch { /* */ } };
   G.leerLocal = (k, d) => { try { const v = localStorage.getItem('gestor-' + k); return v === null ? d : JSON.parse(v); } catch { return d; } };
+  G.borrarLocal = k => { try { localStorage.removeItem('gestor-' + k); } catch { /* */ } };
   G.configurado = /^https?:\/\//.test(cfg.url || '') && !!cfg.llave && !/TU-/.test(cfg.url + cfg.llave);
   if (G.configurado) G.sb = window.supabase.createClient(cfg.url, cfg.llave, { db: { schema: 'gestor' }, auth: { storage: almacen, storageKey: /[?&]i=plataforma\b/i.test(location.search) ? 'gestor-plataforma' : 'gestor-sesion' /* así el superadministrador y una institución pueden estar abiertos a la vez */, detectSessionInUrl: false } });
 
@@ -88,6 +89,19 @@
     try { return await fn(); } catch (e) { G.aviso(G.mensaje(e), 'mal'); } finally { b.classList.remove('ocupado'); }
   };
 
+  // ---------- Ayuda al dejar el ratón sobre un botón ----------
+  // La vista o ventana que la ofrece pone _ayuda(elemento) en su contenedor: devuelve el texto, o [título, texto] si el botón es solo un ícono. También sale
+  // al llegar con el teclado. Con el dedo no: ahí tocar ya es usarlo. Después de pulsar un botón no se repite hasta pasar a otro
+  const CON_AYUDA = 'button,a,label,select,input,[data-ayuda]'; let burbuja = null, espera, sobre = null, callada = '', visto = 0, dedo = matchMedia('(hover:none)').matches; // al tocar, el navegador también inventa un ratón en ese lugar
+  const ayudaDe = b => { if (b.dataset.ayuda) return [b.dataset.ayuda]; let p = b; while (p && !p._ayuda) p = p.parentElement; const x = p && p._ayuda(b); return x ? [].concat(x) : null; };
+  const cierraBurbuja = () => { clearTimeout(espera); if (burbuja?.classList.contains('si')) { visto = Date.now(); burbuja.classList.remove('si'); try { burbuja.hidePopover(); } catch { /* navegador sin popover */ } } sobre?.removeAttribute('aria-describedby'); sobre = null; };
+  const abreBurbuja = (b, x) => { cierraBurbuja(); sobre = b; const ms = Date.now() - visto < 500 ? 90 : 450; /* de un botón al de al lado no se espera */ espera = setTimeout(() => { if (!b.isConnected) return; if (!burbuja) { burbuja = document.createElement('div'); burbuja.id = 'burbuja'; burbuja.className = 'burbuja'; burbuja.setAttribute('role', 'tooltip'); burbuja.setAttribute('popover', 'manual'); document.body.append(burbuja); }
+    G.pintar(burbuja, h`${x[1] ? h`<strong>${x[0]}</strong>` : ''}${x.at(-1)}`); try { burbuja.showPopover(); } catch { /* */ } burbuja.classList.add('si'); const r = b.getBoundingClientRect(), w = burbuja.offsetWidth, a = burbuja.offsetHeight; burbuja.style.left = `${Math.max(8, Math.min(r.left + r.width / 2 - w / 2, innerWidth - w - 8))}px`; burbuja.style.top = `${r.bottom + 8 + a < innerHeight ? r.bottom + 8 : Math.max(8, r.top - a - 8)}px`; b.setAttribute('aria-describedby', 'burbuja'); }, ms); };
+  document.addEventListener('pointerover', e => { if (dedo || e.pointerType === 'touch' || e.buttons) return; const b = e.target.closest?.(CON_AYUDA); if (b && b === sobre) return; const x = b && ayudaDe(b); if (!x) { cierraBurbuja(); callada = ''; } else if (x.join() === callada) cierraBurbuja(); else { callada = ''; abreBurbuja(b, x); } });
+  document.addEventListener('focusin', e => { const b = e.target.matches?.('[type=radio],[type=checkbox]') ? e.target.closest('label') : e.target; if (!b?.matches?.('button,a,label') || !e.target.matches(':focus-visible')) return; const x = ayudaDe(b); if (x) abreBurbuja(b, x); });
+  document.addEventListener('pointermove', e => { if (dedo && e.pointerType === 'mouse' && (e.movementX || e.movementY)) dedo = false; }, { passive: true });
+  document.addEventListener('pointerdown', e => { dedo = e.pointerType === 'touch'; const b = e.target.closest?.(CON_AYUDA), x = b && ayudaDe(b); callada = x ? x.join() : ''; cierraBurbuja(); }, true); document.addEventListener('keydown', cierraBurbuja, true); document.addEventListener('focusout', cierraBurbuja); addEventListener('scroll', cierraBurbuja, { capture: true, passive: true }); addEventListener('blur', cierraBurbuja);
+
   // ---------- Avisos y ventanas ----------
   G.aviso = (t, tipo, ms) => {
     let c = G.$('#avisos-flotantes'); const d = document.createElement('div'); d.className = 'flotante ' + (tipo || 'bien'); d.setAttribute('role', tipo === 'mal' ? 'alert' : 'status');
@@ -103,8 +117,8 @@
     const f = G.$('form', d); f.addEventListener('submit', e => { e.preventDefault(); const p = G.$('footer .b-1', d); p && p.click(); });
     document.body.append(d); d.showModal(); const v = { el: d, form: f, cerrar }; alAbrir && alAbrir(v); return v;
   };
-  G.confirmar = (titulo, texto, si, peligro) => new Promise(ok => {
-    let r = false; const v = G.ventana({ titulo, ancho: 'chica', cuerpo: h`<p>${texto}</p>`, botones: h`<button type="button" class="b" data-a="cerrar">Cancelar</button><button type="button" class="b ${peligro ? 'b-peligro' : ''} b-1" data-a="si">${si || 'Aceptar'}</button>`,
+  G.confirmar = (titulo, texto, si, peligro, no) => new Promise(ok => {
+    let r = false; const v = G.ventana({ titulo, ancho: 'chica', cuerpo: h`<p>${texto}</p>`, botones: h`<button type="button" class="b" data-a="cerrar">${no || 'Cancelar'}</button><button type="button" class="b ${peligro ? 'b-peligro' : ''} b-1" data-a="si">${si || 'Aceptar'}</button>`,
       acciones: { si: () => { r = true; v.cerrar(); } }, alCerrar: () => ok(r) });
   });
   // Ventana con formulario que se cierra solo si se guardó
@@ -120,11 +134,25 @@
     const id = 'c-' + n + '-' + Math.random().toString(36).slice(2, 7);
     const attrs = h`id="${id}" name="${n}" ${req ? h`required` : ''} ${Object.entries(mas).map(([k, v]) => v === true ? h` ${G.crudo(k)}` : v === false || v == null ? '' : h` ${G.crudo(k)}="${v}"`)}`;
     if (tipo === 'check') return h`<label class="campo-check ${ancho || ''}"><input type="checkbox" ${attrs} ${valor ? h`checked` : ''}><span>${t}${ayuda ? h`<small>${ayuda}</small>` : ''}</span></label>`;
-    const c = tipo === 'select' ? h`<select ${attrs}>${G.opciones(ops, valor, vacio)}</select>` : tipo === 'area' ? h`<textarea rows="3" ${attrs}>${valor ?? ''}</textarea>` : h`<input type="${tipo}" ${attrs} value="${valor ?? ''}" autocomplete="off">`;
+    const c = tipo === 'select' ? h`<select ${attrs}>${G.opciones(ops, valor, vacio)}</select>` : tipo === 'area' ? h`<textarea rows="3" ${attrs}>${valor ?? ''}</textarea>` : tipo === 'time' ? h`<input ${G.campoHora(valor)} ${attrs}>` : h`<input type="${tipo}" ${attrs} value="${valor ?? ''}" autocomplete="off">`;
     return h`<div class="campo ${ancho || ''}"><label for="${id}">${t}${req ? h` <b class="req" title="Obligatorio">*</b>` : ''}</label>${c}${ayuda ? h`<small>${ayuda}</small>` : ''}</div>`;
   };
-  G.leer = f => { const r = {}; for (const e of f.elements) { if (!e.name || e.disabled) continue; if (e.type === 'checkbox') { if (e.dataset.lista !== undefined) { (r[e.name] = r[e.name] || []); if (e.checked) r[e.name].push(e.value); } else r[e.name] = e.checked; } else if (e.type === 'radio') { if (e.checked) r[e.name] = e.value; } else if (e.type === 'file') r[e.name] = e.files[0] || null; else r[e.name] = e.value.trim() === '' ? null : e.value.trim(); } return r; };
-  G.validar = f => { for (const e of f.elements) if (e.willValidate && !e.checkValidity()) { const l = e.id && G.$(`label[for="${e.id}"]`, f); e.reportValidity(); e.focus(); G.aviso(e.validity.valueMissing ? 'Falta: ' + (l ? l.textContent.replace('*', '').trim() : e.name) : 'Revisa: ' + (l ? l.textContent.replace('*', '').trim() : e.name), 'mal'); return false; } return true; };
+  G.leer = f => { const r = {}; for (const e of f.elements) { if (!e.name || e.disabled) continue; if (e.type === 'checkbox') { if (e.dataset.lista !== undefined) { (r[e.name] = r[e.name] || []); if (e.checked) r[e.name].push(e.value); } else r[e.name] = e.checked; } else if (e.type === 'radio') { if (e.checked) r[e.name] = e.value; } else if (e.type === 'file') r[e.name] = e.files[0] || null; else if (e.dataset.hora !== undefined) r[e.name] = G.leerHora(e.value, e.dataset.hora); else r[e.name] = e.value.trim() === '' ? null : e.value.trim(); } return r; };
+  // Al terminar de escribir una hora queda como 1:05 pm; si no se entiende, lo dice
+  const cuadraHora = e => { const v = G.leerHora(e.value, e.dataset.hora); if (v) { e.dataset.hora = v; e.value = G.hora(v); } e.setCustomValidity(v || !e.value.trim() ? '' : 'Escribe la hora así: 1:05 pm'); };
+  document.addEventListener('change', e => { if (e.target.dataset?.hora !== undefined) cuadraHora(e.target); }, true);
+  G.validar = f => { for (const e of f.elements) { if (e.dataset.hora !== undefined) cuadraHora(e); } for (const e of f.elements) if (e.willValidate && !e.checkValidity()) { const l = e.id && G.$(`label[for="${e.id}"]`, f); e.reportValidity(); e.focus(); G.aviso((e.validity.valueMissing ? 'Falta: ' : 'Revisa: ') + (l ? l.textContent.replace('*', '').trim() : e.getAttribute('aria-label') || e.name), 'mal'); return false; } return true; };
+  // Sesiones de un curso: cuántas y de cuántos periodos cada una, un renglón por tamaño. [2, 2, 1] son 2 sesiones de 2 periodos y 1 de 1
+  const filaSes = (c, p) => h`<div class="c-fila"><input type="number" min="1" max="20" value="${c || ''}" aria-label="Número de sesiones"><span>sesiones de</span><input type="number" min="1" max="12" value="${p || ''}" aria-label="Periodos por sesión"><span>periodos</span><button type="button" class="b-icono" data-quita aria-label="Quitar este renglón" title="Quitar">${G.i('x')}</button></div>`;
+  // Elegir uno o varios: lo elegido en etiquetas y una lista para agregar. l se modifica; los de fijos no se quitan
+  G.varios = (z, l, lista, nom, cual, alCambiar, fijos = []) => { const ver = () => { G.pintar(z, h`${l.length ? h`<div class="chips" style="margin-bottom:6px">${l.map(k => h`<span class="chip">${nom(k)}${fijos.includes(k) ? '' : h` <button type="button" class="b-icono" data-q="${k}" aria-label="Quitar ${nom(k)}">${G.i('x')}</button>`}</span>`)}</div>` : ''}<select aria-label="${l.length ? `Agregar otro ${cual}` : `Elige el ${cual}`}">${G.opciones(lista.filter(k => !l.includes(k)).map(k => [k, nom(k)]), '', l.length ? `Agregar otro ${cual}…` : `Elige el ${cual}`)}</select>`); alCambiar?.(); };
+    z.onchange = e => { const v = e.target.value, k = lista.find(x => String(x) === v); if (k !== undefined) { l.push(k); ver(); G.$('select', z).focus(); } }; z.onclick = e => { const b = e.target.closest('[data-q]'); if (b) { l.splice(l.findIndex(x => String(x) === b.dataset.q), 1); ver(); } }; ver(); };
+  G.campoSesiones = (t, b) => { const m = new Map(); [...b].sort((x, y) => y - x).forEach(p => m.set(p, (m.get(p) || 0) + 1)); return h`<fieldset class="ancho c-ses"><legend class="et">${t}</legend><div>${m.size ? [...m].map(([p, c]) => filaSes(c, p)) : filaSes()}</div><p><button type="button" class="b b-chico" data-otra>${G.i('mas')} Sesiones de otro tamaño</button><span class="tenue" role="status"></span></p></fieldset>`; };
+  G.leerSesiones = z => { const r = []; for (const f of G.$$('.c-fila', z)) { const [c, p] = G.$$('input', f).map(x => Math.round(+x.value) || 0); if (!c && !p) continue; if (c < 1 || c > 20 || p < 1 || p > 12) return null; r.push(...Array(c).fill(p)); } return r.sort((a, b) => b - a); };
+  G.activarSesiones = el => G.$$('.c-ses', el).forEach(z => {
+    const ver = () => { G.$$('.c-fila', z).forEach(f => { const [c, p] = G.$$('input', f), [a, b] = G.$$('span', f); a.textContent = +c.value === 1 ? 'sesión de' : 'sesiones de'; b.textContent = +p.value === 1 ? 'periodo' : 'periodos'; }); const l = G.leerSesiones(z); G.$('[role=status]', z).textContent = l?.length ? `${G.pl(l.reduce((a, b) => a + b, 0), 'periodo')} a la semana` : ''; };
+    z.addEventListener('input', ver); z.addEventListener('click', e => { if (e.target.closest('[data-otra]')) { const d = document.createElement('div'); G.pintar(d, filaSes(1)); G.$('.c-fila', z).parentNode.append(d.firstElementChild); G.$$('.c-fila', z).at(-1).querySelectorAll('input')[1].focus(); } else if (e.target.closest('[data-quita]')) { if (G.$$('.c-fila', z).length > 1) e.target.closest('.c-fila').remove(); else G.$$('input', z).forEach(x => { x.value = ''; }); } else return; ver(); }); ver(); });
+  G.imparte = (c, id) => c.docente_id === id || !!c.sesiones?.some(y => y.t?.includes(id)); // da ese curso, solo o con otros docentes
   G.num = v => (v === null || v === undefined || v === '' ? null : Number(v));
 
   // ---------- Fechas y textos ----------
@@ -138,10 +166,19 @@
   G.fechaLarga = f => { const d = G.aFecha(f); return `${DIA[d.getDay()]} ${d.getDate()} de ${MES[d.getMonth()]} de ${d.getFullYear()}`; };
   G.rango = (a, b) => a === b ? G.fecha(a) : `${G.fecha(a)} al ${G.fecha(b)}`;
   G.momento = t => { if (!t) return ''; const d = new Date(t); return `${G.fecha(G.iso(d))} ${G.hora(d.toTimeString())}`; };
-  G.hora = t => (t ? String(t).slice(0, 5) : '');
+  // Las horas se guardan como 13:05 y se muestran como 1:05 pm. Un rato en la misma mitad del día lo dice una sola vez: 1:05 a 1:40 pm
+  G.hora = t => { const m = /^(\d{1,2}):(\d\d)/.exec(t || ''); return m ? `${+m[1] % 12 || 12}:${m[2]} ${+m[1] % 24 < 12 ? 'am' : 'pm'}` : ''; };
+  G.alas = t => { const x = G.hora(t); return x && `a la${x.startsWith('1:') ? '' : 's'} ${x}`; }; // a la 1:05 pm, a las 2:15 pm
+  G.horas = (i, f, entre = ' a ') => { const a = G.hora(i), b = G.hora(f); return !a || !b ? a || b : (a.slice(-2) === b.slice(-2) ? a.slice(0, -3) : a) + entre + b; };
+  // Lee la que se escribe: 1:05 pm, 105 p, 1:05, 13:05. Si no dice am ni pm es la más cercana a la que había; si no había, de 6 a 11 es de la mañana y lo demás, de la tarde. null si no se entiende
+  G.leerHora = (t, antes) => { const m = /^(\d{1,2})[:.h ]?(\d\d)?\s*(?:([ap])\.?\s*(?:m\.?)?)?$/i.exec(String(t ?? '').trim()); if (!m) return null; let h1 = +m[1]; const min = +(m[2] || 0), ap = (m[3] || '').toLowerCase(), de = x => x * 60 + min; if (h1 > 23 || min > 59 || (ap === 'a' && h1 > 12) || (ap && !h1)) return null;
+    if (h1 && h1 < 13) { const am = h1 % 12, pm = am + 12, y = /^(\d{1,2}):(\d\d)/.exec(antes || ''), va = y && +y[1] * 60 + +y[2]; h1 = ap ? (ap === 'a' ? am : pm) : y ? (Math.abs(de(am) - va) <= Math.abs(de(pm) - va) ? am : pm) : h1 > 5 && h1 < 12 ? am : pm; } return `${String(h1).padStart(2, '0')}:${String(min).padStart(2, '0')}`; };
+  G.campoHora = valor => h`type="text" data-hora="${valor ? String(valor).slice(0, 5).padStart(5, '0') : ''}" value="${G.hora(valor)}" placeholder="7:30 am" maxlength="12" autocomplete="off" spellcheck="false"`;
   G.hoy = () => (G.ses && G.ses.hoy) || G.iso(new Date());
   G.plano = t => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   G.pl = (n, uno, varios) => `${n} ${n === 1 ? uno : varios || uno + 's'}`;
+  // Primer nombre y primer apellido: María Catalina del Rosario Alvarado Hurtarte → María Alvarado; Ana de León Pérez → Ana de León
+  G.breve = n => { const w = String(n || '').trim().split(/\s+/), une = k => { while (k > 1 && /^(de|del|la|las|los|y)$/i.test(w[k - 1])) k--; return k; }, fin = une(w.length - 1), k = une(fin - 1); return w.length < 3 || fin < 2 ? w.join(' ') : [w[0], ...w.slice(k, fin)].join(' '); };
   G.edad = f => { if (!f) return null; const n = G.aFecha(f), h0 = G.aFecha(G.hoy()); let e = h0.getFullYear() - n.getFullYear(); if (h0 < new Date(h0.getFullYear(), n.getMonth(), n.getDate())) e--; return e; };
   // Verificador del CUI/DPI de Guatemala (módulo 11). Solo advierte, no bloquea.
   G.dpiValido = t => { const c = String(t || '').replace(/\D/g, ''); if (c.length !== 13) return false; const d = +c.slice(9, 11); if (d < 1 || d > 22 || +c.slice(11) < 1) return false; let s = 0; for (let i = 0; i < 8; i++) s += +c[i] * (i + 2); return s % 11 === +c[8]; };
@@ -167,6 +204,9 @@
   };
   G.cargando = el => G.pintar(el, h`<div class="cargando" role="status"><span></span>Cargando…</div>`);
   G.vacio = (icono, titulo, texto, boton) => h`<div class="vacio">${G.i(icono)}<h3>${titulo}</h3><p>${texto || ''}</p>${boton || ''}</div>`;
+  // Colores para distinguir cursos, docentes o salones: claros, con letra oscura, y ordenados para que los primeros se parezcan lo menos posible
+  const COLORES = '#ffd54f #de99fd #64d0af #d2ddfe #fe9d70 #aaf2bf #ffb4d5 #71e0fb #b5df6d #fed7a7 #fb8ed5 #55cbe6 #fed0d7 #ff95a8 #f5a62e #77ea9e #76d276 #a5edef #febe94 #e4e495 #7ee5c4 #d8d552 #84bdfe #feaff0 #ffc34d #feb9ba #ff988d #ffcbf5 #c1a8fe #94d8fe #d3c3ff #51d0c7 #fed3c0 #aab2ff #6ee5dc #fec171 #aeeed8 #c2edaa #e9b8ff #b3cffe'.split(' ');
+  G.colores = l => new Map(l.map((k, n) => [k, COLORES[n % COLORES.length]]));
   G.chip = (t, c) => h`<span class="chip ${c || ''}">${t}</span>`;
 
   // ---------- Librerías que se cargan solo al usarse ----------
@@ -204,11 +244,17 @@
   G.publico = ruta => (ruta ? (/^(https?:|img\/|data:)/.test(ruta) ? ruta : `${cfg.url}/storage/v1/object/public/gestor-publico/${ruta}`) : null);
 
   // ---------- Impresión: vista previa y luego imprimir o guardar como PDF ----------
-  G.imprimir = ({ titulo, papel = 'letter portrait', margen = '12mm', hojas, clase }) => {
+  // Hojas en pulgadas: [ancho, alto]. El oficio de Guatemala mide 21.59 x 33.02 cm
+  const PAPEL = { carta: [8.5, 11], oficio: [8.5, 13], media: [8.5, 5.5] };
+  // hojas puede ser una función: recibe la hoja elegida, para lo que se reparte según cuánto cabe. fija: esa impresión tiene su propio tamaño
+  G.imprimir = o => {
+    const { titulo, hoja = 'carta', horizontal, margen = '12mm', hojas, clase, cambiar, fija } = o;
+    const [an, al] = horizontal ? [...PAPEL[hoja]].reverse() : PAPEL[hoja], papel = hoja === 'carta' ? `letter ${horizontal ? 'landscape' : 'portrait'}` : `${an}in ${al}in`;
     let p = G.$('#impresion'); if (p) p.remove(); const abiertas = G.$$('dialog[open]'); abiertas.forEach(d => d.close()); p = document.createElement('div'); p.id = 'impresion'; const est = document.createElement('style'); est.textContent = `@page { size: ${papel}; margin: ${margen}; }`;
-    G.pintar(p, h`<div class="imp-barra"><strong>${titulo}</strong><span>En la ventana de impresión puedes elegir “Guardar como PDF”.</span><button type="button" class="b" data-a="cerrar">Cerrar</button><button type="button" class="b b-1" data-a="imprimir">${G.i('impresora')} Imprimir o guardar PDF</button></div><div class="imp-hojas ${clase || ''} ${/landscape/.test(papel) ? 'horizontal' : ''}">${hojas}</div>`);
+    G.pintar(p, h`<div class="imp-barra"><strong>${titulo}</strong><span>${hoja === 'oficio' ? 'Al imprimir, elige papel oficio: 21.59 × 33.02 cm (8.5 × 13 pulgadas). También puedes “Guardar como PDF”.' : 'En la ventana de impresión puedes elegir “Guardar como PDF”.'}</span>${cambiar ? h`<button type="button" class="b" data-a="cambiar">Cambiar opciones</button>` : fija ? '' : h`<label class="imp-hoja">Hoja <select>${G.opciones([['carta', 'Carta'], ['oficio', 'Oficio']], hoja)}</select></label>`}<button type="button" class="b" data-a="cerrar">Cerrar</button><button type="button" class="b b-1" data-a="imprimir">${G.i('impresora')} Imprimir o guardar PDF</button></div><div class="imp-hojas ${clase || ''}" style="--an:${an}in;--al:${al}in;--mg:${margen}">${typeof hojas === 'function' ? hojas(hoja) : hojas}</div>`);
     p.prepend(est); const t0 = document.title; const cerrar = () => { p.remove(); document.title = t0; document.body.classList.remove('imprimiendo'); abiertas.forEach(d => d.isConnected && d.showModal()); };
-    p._acciones = { cerrar, imprimir: async () => { await Promise.all(G.$$('img', p).map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; }))); document.title = titulo; window.print(); } };
+    p._acciones = { cerrar, cambiar: () => { cerrar(); cambiar(); }, imprimir: async () => { await Promise.all(G.$$('img', p).map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; }))); document.title = titulo; window.print(); } };
+    const sh = G.$('.imp-hoja select', p); if (sh) sh.onchange = () => { cerrar(); G.imprimir({ ...o, hoja: sh.value }); };
     document.body.append(p); document.body.classList.add('imprimiendo'); G.$('[data-a=imprimir]', p).focus();
   };
   G.encabezado = (titulo, sub) => { const i = G.ses.institucion; return h`<header class="imp-enc"><img src="${G.publico(i.logo) || 'images/logo.png'}" alt=""><div><strong>${i.nombre}</strong><span>${i.lugar || ''}</span></div><div class="imp-tit"><strong>${titulo}</strong><span>${sub || ''}</span></div></header>`; };
@@ -244,7 +290,7 @@
     faltas: () => guardado('faltas', async () => { const l = await G.q(G.sb.from('faltas').select().order('descripcion')); return l.sort((a, b) => G.GRAVEDAD.indexOf(a.gravedad) - G.GRAVEDAD.indexOf(b.gravedad)); }), roles: () => guardado('roles', () => G.q(G.sb.from('roles').select().order('id'))),
   };
   // Versión que necesita esta página y la que tiene la base (0 si es anterior a que existiera el número)
-  G.VERSION_BASE = 8; let version; G.versionBase = async () => { if (!version) try { version = await G.rpc('version_base'); } catch (e) { if (e.codigo !== 'PGRST202') return G.VERSION_BASE; version = 1; } return version; };
+  G.VERSION_BASE = 13; let version; G.versionBase = async () => { if (!version) try { version = await G.rpc('version_base'); } catch (e) { if (e.codigo !== 'PGRST202') return G.VERSION_BASE; version = 1; } return version; };
   // Si dos grados tienen el mismo número, primero el que continúa una carrera y después el que la empieza
   G.ordenarGrados = (l, niveles) => { const n = new Map(niveles.map((x, k) => [x.id, k])), sigue = new Set(l.map(g => g.siguiente_id)); return l.sort((a, b) => n.get(a.nivel_id) - n.get(b.nivel_id) || a.orden - b.orden || sigue.has(b.id) - sigue.has(a.id) || texto(a.nombre, b.nombre)); };
   G.trabajo = l => l.filter(p => !/^inicio\.|^horarios\.avisos$/.test(p)); // permisos que abren algo: los del panel y los avisos solo muestran

@@ -99,13 +99,14 @@
     if (ses.tipo === 'estudiante') return G.portal(app);
     const previo = G.leerLocal('ciclo-' + ses.institucion.id, null); G.ciclo = ses.ciclos.find(c => c.id === previo && c.estado !== 'cerrado') || ses.ciclos.find(c => c.estado === 'activo') || ses.ciclos[0] || null;
     const trabajo = G.trabajo(ses.permisos); if (trabajo.length && trabajo.every(p => p === 'ingreso.kiosco')) return G.kiosco(app);
-    G.avisosAlEntrar(); armazon(); ruta(); if (!/^#?\/?(inicio)?$/.test(location.hash)) G.rpc('panel_inicio').then(p => { const n = (p.comunicados || []).filter(c => !c.leido).length + (p.permisos_por_revisar || []).length + (p.por_autorizar || []).length + (p.solicitudes ? 1 : 0), t = $('#campana .punto'); if (t && n) { t.textContent = n; t.hidden = false; } }).catch(() => {});
+    G.avisosAlEntrar(); armazon(); ruta(); if (!/^#?\/?(inicio)?$/.test(location.hash)) G.rpc('panel_inicio').then(p => { const n = (p.comunicados || []).filter(c => !c.leido).length + (p.permisos_por_revisar || []).length + (p.por_autorizar || []).length + (p.versiones || []).length + (p.solicitudes ? 1 : 0), t = $('#campana .punto'); if (t && n) { t.textContent = n; t.hidden = false; } }).catch(() => {});
   }
   const sinRed = e => { G.pintar(app, h`<div class="entrada"><div class="entrada-caja"><h1>Sin conexión</h1><p class="lugar">${e.message}</p><button class="b b-1" type="button" data-a="otra">Reintentar</button></div></div>`); app._acciones = { otra: abrir }; };
   G.elegirCiclo = id => { G.ciclo = { ...(G.ses.ciclos.find(c => c.id === id) || {}), id }; G.guardarLocal('ciclo-' + G.ses.institucion.id, id); };
   G.recargarSesion = async () => { const c = G.ciclo?.id; G.ses = await G.rpc('mi_sesion'); G.ciclo = G.ses.ciclos.find(x => x.id === c) || G.ses.ciclos.find(x => x.estado === 'activo') || G.ses.ciclos[0] || null; G.olvidar(); vestir(G.ses.institucion); armazon(); };
+  G.cambiarCiclo = (id, destino) => { G.elegirCiclo(id); armazon(); if (destino && location.hash !== '#/' + destino) G.ir(destino); else ruta(); };
   G.soloLectura = () => G.ciclo?.estado === 'cerrado';
-  G.salir = async () => { await G.cerrarSesion(); history.replaceState(null, '', location.pathname + location.search); entrada(); };
+  G.salir = async () => { if (G.alSalir) { try { G.alSalir(); } catch { /* */ } G.alSalir = null; } await G.cerrarSesion(); history.replaceState(null, '', location.pathname + location.search); entrada(); };
 
   // Las pantallas ocultas (perfil, pasar de ciclo) también van en el menú, pero solo se ven al buscar
   const opciones = () => Object.entries(G.vistas).filter(([, v]) => disponible(v));
@@ -120,7 +121,7 @@
     asistencia: 'ausencias faltas tarde lista', 'asistencia-qr': 'cámara escanear lector código', 'reporte-asistencia': 'ausencias faltas mensual imprimir excel', 'permisos-estudiantes': 'alumnos ausencias salidas autorizar',
     incidencias: 'conducta comportamiento reportes faltas guía normativa', sanciones: 'conducta castigos suspensiones', faltas: 'conducta catálogo normativa', adecuaciones: 'curriculares apoyo', meritos: 'méritos puntos ranking canjes premios', recompensas: 'estrellas puntos premios catálogo',
     'asistencia-personal': 'entrada hora docentes maestros profesores reporte mensual', 'mis-permisos': 'solicitar ausencias igss', 'permisos-personal': 'ausencias igss docentes maestros profesores autorizar', kiosco: 'pin marcar entrada docentes maestros', personal: 'docentes maestros profesores cuentas accesos claves contraseñas administradores',
-    salones: 'secciones aulas guías maestros grados', cursos: 'materias asignaturas docentes maestros profesores asignar reemplazar', estructura: 'carreras secciones matutina vespertina', horarios: 'asc timetables xml clases', ciclos: 'año nuevo activar cerrar', promocion: 'promover grado siguiente año',
+    salones: 'secciones aulas guías maestros grados', cursos: 'materias asignaturas docentes maestros profesores asignar reemplazar periodos sesiones', estructura: 'carreras secciones matutina vespertina', horarios: 'asc timetables xml clases imprimir', versiones: 'historial horarios visto bueno aprobar firmar revisión publicar comisión evaluación dirección', generador: 'horario armar asc timetables fichas recreos disponibilidad docentes automático roz', ciclos: 'año nuevo activar cerrar', promocion: 'promover grado siguiente año',
     comunicados: 'anuncios noticias circulares publicar', estadisticas: 'gráficas promedios mejores reportes', institucion: 'configuración ajustes logo foto fondo color firmas módulos chat portal en línea enlace horario subir asc nota mínima', roles: 'accesos privilegios director comisión',
     respaldo: 'copia seguridad descargar exportar recuperar restaurar', importar: 'datos antiguos migrar', bitacora: 'historial cambios movimientos auditoría',
   };
@@ -159,20 +160,27 @@
       <div class="marco"><aside class="menu" aria-label="Menú principal">${opciones().filter(([, v]) => !v.oculta).length > 15 ? h`<div class="menu-busca"><button type="button" data-a="buscar" aria-label="Buscar en el menú" title="Buscar en el menú (Ctrl + K)">${i('buscar')}</button><input type="search" id="busca-menu" placeholder="Buscar…" aria-label="Buscar en el menú" autocomplete="off" spellcheck="false" enterkeyhint="go"><kbd aria-hidden="true">Ctrl K</kbd></div><p id="busca-nada" class="oculto" role="status"></p>` : ''}<nav>${lateral()}</nav><div class="menu-pie"><button type="button" class="solo-instalable" data-a="instalar">${i('bajar')}<span>Instalar como app</span></button><button type="button" data-a="iconos">${i('lista')}<span>Solo íconos</span></button></div></aside><div class="velo-menu" data-a="menu"></div><main id="main" tabindex="-1"></main></div>`);
     app._acciones = {
       menu: () => { if (matchMedia('(max-width:820px)').matches) document.body.classList.toggle('menu-abierto'); else app._acciones.iconos(); }, iconos: () => { replegar = false; G.guardarLocal('iconos', document.body.classList.toggle('solo-iconos')); }, buscar: abrirBusca, instalar: G.instalar,
-      usuario: b => { const m = $('#menu-usuario'); m.hidden = !m.hidden; b.setAttribute('aria-expanded', String(!m.hidden)); }, avisos: G.verAvisos, salir: async () => { await G.avisosAlSalir(); return G.salir(); },
+      usuario: b => { const m = $('#menu-usuario'); m.hidden = !m.hidden; b.setAttribute('aria-expanded', String(!m.hidden)); }, avisos: G.verAvisos, salir: async () => { if (!(await G.dejar())) return; await G.avisosAlSalir(); return G.salir(); },
       color: () => { const v = G.ventana({ titulo: 'Color del sistema', ancho: 'chica', cuerpo: h`<p>Solo cambia en este equipo.</p><div class="campo" style="margin-top:12px"><label for="col">Color</label><input type="color" id="col" value="${G.leerLocal('color', null) || inst.color}"></div>`, botones: h`<button type="button" class="b" data-a="quitar">Usar el de la institución</button><button type="button" class="b b-1" data-a="ok">Guardar</button>`, acciones: { quitar: () => { G.guardarLocal('color', null); vestir(inst); v.cerrar(); }, ok: () => { G.guardarLocal('color', $('#col', v.el).value); vestir(inst); v.cerrar(); } } }); },
     };
     const bm = $('#busca-menu'); if (bm) { bm.oninput = filtrar; bm.onkeydown = teclasBusca; }
     G.chat.montar();
-    const sc = $('#sel-ciclo'); if (sc) sc.onchange = () => { G.ciclo = s.ciclos.find(c => c.id === +sc.value); G.guardarLocal('ciclo-' + inst.id, G.ciclo.id); armazon(); ruta(); };
+    const sc = $('#sel-ciclo'); if (sc) sc.onchange = async () => { const a = +sc.value; if (!(await G.dejar())) { sc.value = G.ciclo.id; return; } G.cambiarCiclo(a); };
   }
   document.addEventListener('click', e => { const m = $('#menu-usuario'); if (m && !m.hidden && !e.target.closest('[data-a=usuario]')) m.hidden = true; if (e.target.closest('.menu a')) { document.body.classList.remove('menu-abierto'); cerrarBusca(); } });
 
   // ---------- Rutas: #/vista?dato=valor ----------
   let turno = 0; G.cambios = false; let hashAnterior = '';
+  // Antes de dejar una pantalla con cambios sin guardar. La que sabe guardarlos pone en G.cambios { texto, guardar, soltar, queda } y se ofrece hacerlo ahí mismo
+  G.dejar = () => new Promise(ok => {
+    const q = G.cambios; if (!q) return ok(true); let r = false; const irse = () => { r = true; G.cambios = false; v.cerrar(); };
+    const v = G.ventana({ titulo: 'Hay cambios sin guardar', ancho: q.guardar ? 'corta' : 'chica', cuerpo: h`<p>${q.texto || 'Si sales de esta pantalla se pierden.'}</p>`,
+      botones: h`<button type="button" class="b" data-a="cerrar">${q.guardar ? 'Seguir aquí' : 'Cancelar'}</button><button type="button" class="b b-peligro ${q.guardar ? '' : 'b-1'}" data-a="sin">Salir sin guardar</button>${q.guardar ? h`<button type="button" class="b b-1" data-a="con">Guardar y salir</button>` : ''}`,
+      acciones: { sin: () => { q.soltar?.(); irse(); }, con: async () => { if (await q.guardar()) irse(); } }, alCerrar: () => ok(r) });
+  });
   async function ruta() {
     if (!G.ses || G.ses.tipo !== 'personal' || !$('#main')) return;
-    if (G.cambios && location.hash !== hashAnterior) { const destino = location.hash; history.replaceState(null, '', hashAnterior || '#/inicio'); if (!(await G.confirmar('Hay cambios sin guardar', 'Si sales de esta pantalla se pierden.', 'Salir sin guardar', true))) return; G.cambios = false; history.replaceState(null, '', destino); }
+    if (G.cambios && location.hash !== hashAnterior) { const destino = location.hash; history.replaceState(null, '', hashAnterior || '#/inicio'); if (!(await G.dejar())) return; history.replaceState(null, '', destino); }
     G.cambios = false; hashAnterior = location.hash; const [k0, q] = location.hash.replace(/^#\/?/, '').split('?'); const k = G.vistas[k0] ? k0 : 'inicio', v = G.vistas[k], main = $('#main'), mio = ++turno;
     if (G.alSalir) { try { G.alSalir(); } catch { /* */ } G.alSalir = null; }
     if (!disponible(v)) { G.pintar(main, h`<div class="hoja-t">${G.vacio('candado', 'No tienes acceso a esta pantalla', 'Si la necesitas, pide a la administración que la agregue a tu rol.')}</div>`); return; }
@@ -186,7 +194,7 @@
 
   // Cierre por inactividad en equipos compartidos (45 minutos)
   let ultimo = Date.now(); ['pointerdown', 'keydown'].forEach(t => addEventListener(t, () => { ultimo = Date.now(); }, { passive: true }));
-  setInterval(() => { if (G.ses && !G.sinCierre && G.leerLocal('recordar') !== 1 && Date.now() - ultimo > 45 * 60000) { G.cambios = false; G.salir().then(() => G.aviso('Se cerró la sesión por inactividad.')); } }, 60000);
+  setInterval(() => { if (G.ses && !G.sinCierre && G.leerLocal('recordar') !== 1 && Date.now() - ultimo > 45 * 60000) { const queda = G.cambios?.queda; G.cambios = false; G.salir().then(() => G.aviso(`Se cerró la sesión por inactividad.${queda ? ' ' + queda : ''}`, '', queda && 15000)); } }, 60000);
 
   (async () => {
     try { $('#avisos-flotantes').showPopover(); } catch { /* navegador sin popover */ }

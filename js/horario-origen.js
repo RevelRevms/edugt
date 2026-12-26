@@ -1,0 +1,209 @@
+/* De dónde sale un borrador del generador: el horario de este ciclo o de otro, archivos de aSc Horarios (.xml y .roz) o los cursos del ciclo.
+   Todos se convierten a lo mismo: { casillas: [{ n, i, f }], bloques: [{ m, docentes, salones, a, d, p, dur, fija }], dispo, guias }.
+   Un periodo es una casilla del horario; una sesión son los periodos seguidos de un curso en un día. Cada bloque es una sesión y cada sesión, una ficha del tablero. */
+(function () {
+  const ND = 5, limpio = t => String(t ?? '').replace(/\s+/g, ' ').trim(), aMin = t => { const [a, b] = String(t).split(':'); return +a * 60 + +b; }, deMin = m => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`, hora = t => deMin(aMin(t));
+  const O = (G.origenHorario = { ND, limpio, aMin, deMin, hora });
+
+  // ---------- XML que exporta aSc ----------
+  O.deXml = xml => {
+    const T = t => [...xml.getElementsByTagName(t)], at = (e, a) => limpio(e.getAttribute(a)), nom = t => new Map(T(t).map(e => [at(e, 'id'), at(e, 'name') || at(e, 'short')])), lista = (e, a, m) => at(e, a).split(',').map(x => m.get(x)).filter(Boolean);
+    if (!T('lesson').length || !T('period').length) throw new Error('El XML no parece un horario exportado de aSc Horarios (formato “aSc Timetables XML”).');
+    const per = T('period').map(e => ({ v: +at(e, 'period'), n: at(e, 'short') || at(e, 'period'), i: at(e, 'starttime'), f: at(e, 'endtime') })).sort((a, b) => a.v - b.v), de = new Map(per.map((p, k) => [p.v, k])), mats = nom('subject'), docs = nom('teacher'), cls = nom('class'), aul = nom('classroom'), fichas = new Map(), bloques = [];
+    T('card').forEach(c => { const ds = at(c, 'days'), p = de.get(+at(c, 'period')), l = at(c, 'lessonid'); if (p !== undefined) for (let d = 0; d < ND; d++) if (ds[d] === '1') { if (!fichas.has(l)) fichas.set(l, []); fichas.get(l).push({ d, p, a: at(c, 'classroomids').split(',')[0] }); } });
+    T('lesson').forEach(e => { const l = at(e, 'id'), n = +at(e, 'periodspercard') || 1, base = { l, m: mats.get(at(e, 'subjectid')) || 'Sin nombre', docentes: lista(e, 'teacherids', docs), salones: lista(e, 'classids', cls) }, cs = (fichas.get(l) || []).sort((a, b) => a.d - b.d || a.p - b.p); if (!base.salones.length) return;
+      for (let x = 0; x < cs.length;) { let y = x; while (y + 1 < cs.length && cs[y + 1].d === cs[y].d && cs[y + 1].p === cs[y].p + 1 && y + 1 - x < n) y++; bloques.push({ ...base, a: aul.get(cs[x].a) || '', d: cs[x].d, p: cs[x].p, dur: y - x + 1 }); x = y + 1; }
+      for (let falta = Math.round(+at(e, 'periodsperweek') || 0) - cs.length; falta > 0; falta -= n) bloques.push({ ...base, a: '', d: -1, p: -1, dur: Math.min(n, falta) }); });
+    if (!bloques.length) throw new Error('El XML no trae clases con salón.'); const guias = Object.fromEntries(T('class').map(e => [cls.get(at(e, 'id')), lista(e, 'teacherid', docs)]).filter(x => x[0] && x[1].length)); // el tutor de la clase es el maestro guía
+    return { casillas: per, bloques, guias, ids: { docentes: docs, salones: cls, cursos: mats }, lecciones: T('lesson').map(e => at(e, 'id')) };
+  };
+
+  // ---------- .roz, el archivo propio de aSc ----------
+  // Solo se toma lo que el XML no trae: disponibilidad y candados. Cada objeto lleva el mismo identificador que en el XML, así que nada se adivina;
+  // y los candados se usan solo si las fichas del .roz coinciden con las del XML.
+  O.deRoz = (buf, F) => {
+    const b = new Uint8Array(buf), v = new DataView(buf), u = o => v.getUint32(o, true), NP = F.casillas.length, MARCA = [2, 0, 0, 0, 2, 0, 0, 0, 2, 0, 1, 0]; if (b.length < 1000 || String.fromCharCode(...b.subarray(5, 10)) !== 'ASCTT') throw new Error('El segundo archivo no es de aSc Horarios (.roz).');
+    const objs = []; for (let o = 0; o < b.length - 24; o++) { if (b[o] !== 2 || b[o + 10] !== 1 || MARCA.some((x, k) => b[o + k] !== x)) continue; let id = ''; for (let k = 19; k > 11; k--) id += b[o + k].toString(16).padStart(2, '0'); objs.push({ id: id.toUpperCase(), o: o + 20 }); } const tramo = new Map(objs.map((x, k) => [x.id, [x.o, objs[k + 1]?.o ?? b.length]]));
+    const fila = o => { let t = ''; for (let p = 0; p < 32; p++) { const x = u(o + 4 * p); if (p >= NP) { if (x !== 6) return null; } else if (x === 0 || x === 2 || x === 4) t += x; else return null; } return t; }; // cada día son 32 casillas; las que no existen valen 6
+    const tabla = id => { const r = tramo.get(id); if (r && NP < 32) for (let o = r[0], z = Math.min(r[1], b.length) - 128 * ND; o < z; o++) { if (u(o + 124) !== 6 || u(o + 4 * NP) !== 6) continue; const f = []; for (let d = 0; d < ND; d++) { const t = fila(o + 128 * d); if (!t) break; f.push(t); } if (f.length === ND) return f; } return null; };
+    const dispo = {}; for (const k in F.ids) { dispo[k] = {}; F.ids[k].forEach((n, id) => { const t = tabla(id); if (t || k !== 'cursos') dispo[k][n] = t; }); } if (!Object.values(dispo.salones).some(Boolean)) throw new Error('No pude leer la disponibilidad de ese .roz: lo guardó otra versión de aSc. Sube solo el XML y ajusta la disponibilidad en pantalla.');
+    const son = new Set(F.lecciones), lec = objs.filter(x => son.has(x.id)), real = new Map(F.bloques.filter(x => x.d >= 0).map(x => [`${x.l}|${x.d}|${x.p}`, x])), con = []; let ant = 0, bien = 0, todas = 0;
+    for (let o = lec.at(-1)?.o ?? b.length; o < b.length - 28; o++) { if (b[o] !== 1 || u(o) !== 1 || u(o + 4) !== 0xFFFFFFFF || u(o + 16) || u(o + 24) !== 1) continue; const p = u(o + 8), d = [1, 2, 4, 8, 16].indexOf(u(o + 20)); if (p < 1 || p > NP || u(o + 12) >= NP || d < 0) continue; const q = ant && o - ant === 79 ? o - 8 : o - 4, x = lec[u(q)] && real.get(`${lec[u(q)].id}|${d}|${p - 1}`); ant = o; todas++; if (x) { bien++; if (u(q - 4)) con.push(x); } }
+    const claro = todas && bien / todas > .95; if (claro) con.forEach(x => { x.fija = 1; }); F.dispo = dispo; return { candados: claro ? con.length : 0, claro };
+  };
+
+  // ---------- Horarios que ya están en el sistema: uno o varios, aunque sus horas no coincidan ----------
+  // Dos sesiones seguidas del mismo curso se ven como una sola. Con las que guarda el horario se separan como son: tramos [4, 1] y
+  // sesiones [2, 2, 1] dan [[2, 2], [1]]. Las que sobran no tenían lugar. null si no coinciden
+  O.separar = (tramos, sesiones) => {
+    const q = new Map(), r = tramos.map(() => []); sesiones.forEach(p => q.set(p, (q.get(p) || 0) + 1)); const tam = [...q.keys()].sort((a, b) => b - a);
+    const va = (n, falta, desde) => { if (n === tramos.length) return true; if (!falta) return va(n + 1, tramos[n + 1], 0); for (let t = desde; t < tam.length; t++) { const p = tam[t]; if (p > falta || !q.get(p)) continue; q.set(p, q.get(p) - 1); r[n].push(p); if (va(n, falta - p, t)) return true; r[n].pop(); q.set(p, q.get(p) + 1); } return false; };
+    return va(0, tramos[0], 0) ? { r, sobran: tam.flatMap(p => Array(q.get(p)).fill(p)) } : null;
+  };
+  O.deCargados = L => {
+    const cs = new Map(), k = p => `${hora(p.i)}-${hora(p.f)}`; L.forEach(x => x.datos.periodos.forEach(p => { if (p.i && p.f && !cs.has(k(p))) cs.set(k(p), { i: hora(p.i), f: hora(p.f), n: '' }); })); const casillas = [...cs.values()].sort((a, b) => aMin(a.i) - aMin(b.i) || aMin(a.f) - aMin(b.f)), de = new Map(casillas.map((c, n) => [k(c), n])), bloques = [], mapa = { docentes: {}, salones: {} };
+    L.forEach(x => { Object.assign(mapa.docentes, x.docentes); Object.assign(mapa.salones, x.salones); const suyos = [], per = new Map(x.datos.periodos.map(p => [p.n, p.i && p.f ? de.get(k(p)) : undefined])), l = x.datos.lecciones.filter(y => per.get(y.p) !== undefined && y.salones.length).map(y => ({ ...y, c: per.get(y.p), clave: JSON.stringify([y.m, y.docentes, y.salones, y.a || '']) })).sort((a, b) => (a.clave < b.clave ? -1 : a.clave > b.clave ? 1 : a.d - b.d || a.c - b.c));
+      l.forEach((y, n) => { const w = suyos.at(-1); if (n && l[n - 1].clave === y.clave && l[n - 1].d === y.d && l[n - 1].c + 1 === y.c && casillas[y.c].i === casillas[y.c - 1].f) w.dur++; else if (!(n && l[n - 1].clave === y.clave && l[n - 1].d === y.d && l[n - 1].c === y.c)) suyos.push({ m: y.m, docentes: y.docentes, salones: y.salones, a: y.a || '', d: y.d, p: y.c, dur: 1, clave: y.clave }); });
+      const carga = new Map((x.datos.carga || []).map(c => [JSON.stringify([c.m, c.t, c.c, c.a || '']), c])), listos = new Set();
+      suyos.forEach(w => { if (listos.has(w.clave)) return; listos.add(w.clave); const ts = suyos.filter(y => y.clave === w.clave), s = carga.has(w.clave) && O.separar(ts.map(y => y.dur), carga.get(w.clave).b); ts.forEach(({ clave, ...y }, n) => { let p = y.p; (s ? s.r[n] : [y.dur]).forEach(dur => { bloques.push({ ...y, p, dur }); p += dur; }); }); if (s) s.sobran.forEach(dur => bloques.push({ m: w.m, docentes: w.docentes, salones: w.salones, a: w.a, d: -1, p: 0, dur })); });
+      carga.forEach((c, clave) => { if (!listos.has(clave) && c.c.length) c.b.forEach(dur => bloques.push({ m: c.m, docentes: c.t, salones: c.c, a: c.a || '', d: -1, p: 0, dur })); }); }); // cursos que se publicaron sin ninguna sesión colocada
+    casillas.forEach((c, n) => { c.n = String(n + 1); }); if (!bloques.length) throw new Error('Ese horario no tiene clases.'); return { casillas, bloques, mapa };
+  };
+
+  // Jornadas: un rato de más de 40 minutos sin casillas separa una de otra
+  O.jornadas = casillas => { let j = 0, fin = 0; casillas.forEach((c, k) => { if (k && aMin(c.i) - fin > 40) j++; c.j = j; fin = Math.max(fin, aMin(c.f)); }); const ns = [], de = m => (m < 690 ? 'Matutina' : m < 1050 ? 'Vespertina' : 'Nocturna'); for (let x = 0; x <= j; x++) { const n = de(aMin(casillas.find(c => c.j === x).i)); ns.push(ns.includes(n) ? `${n} ${x + 1}` : n); } return ns.map(n => ({ n, entra: true })); };
+
+  // ---------- Sesiones de la semana ----------
+  // Cada jornada tiene sus tamaños usuales: con ellos se propone cómo repartir los periodos de un curso. 5 periodos son 2+2+1 si van de 1 a 2, y 3+2 si van de 2 a 4
+  O.tamanos = j => j.ses || (j.entra ? [1, 2] : [2, 4]);
+  O.repartir = (n, [min, max]) => { let k = Math.ceil(n / max); while (k > 1 && Math.floor(n / k) < min) k--; return Array.from({ length: k }, (_, x) => Math.floor(n / k) + (x < n % k ? 1 : 0)); };
+  O.suma = l => l.reduce((a, b) => a + b, 0);
+  O.leer = t => { const l = String(t ?? '').split(/[^0-9]+/).filter(Boolean).map(Number); return (l.length || !String(t ?? '').trim()) && l.every(n => n > 0 && n <= 12) && l.length <= 20 ? l : null; }; // '2+2+1' → [2, 2, 1]; null si no se entiende
+  // Lo que se guarda con el horario y pasa a Cursos: [{ m, t: docentes, c: salones, b: [2, 2, 1], a }]
+  O.carga = bloques => { const r = new Map(); bloques.forEach(b => { const k = JSON.stringify([b.m, b.docentes, b.salones, b.a || '']); if (!r.has(k)) r.set(k, { m: b.m, t: b.docentes, c: b.salones, b: [], ...(b.a ? { a: b.a } : {}) }); r.get(k).b.push(b.dur); }); r.forEach(x => x.b.sort((p, q) => q - p)); return [...r.values()]; };
+
+  // ---------- Borrador ----------
+  const abrirUsadas = D => { const NP = D.casillas.length; let n = 0; D.fichas.forEach(f => { if (f.k < 0) return; const c = D.cursos[f.g], y = f.k / NP | 0; for (let p = f.k % NP, z = p + f.dur; p < z; p++) for (const x of [...c.t.map(k => D.docentes[k]), ...c.c.map(k => D.salones[k]), c]) if (x?.d?.[y][p] === '0') { x.d = [...x.d]; x.d[y] = x.d[y].slice(0, p) + '4' + x.d[y].slice(p + 1); n++; } }); return n; };
+  O.vacio = () => ({ v: 1, jornadas: [], casillas: [], docentes: {}, salones: {}, aulas: [], cursos: [], fichas: [], reglas: {}, tiempo: 15 });
+  O.armar = (F, mapa) => {
+    const D = O.vacio(), kD = n => (mapa.docentes[n] ? String(mapa.docentes[n]) : 'x:' + n), kS = n => (mapa.salones[n] ? String(mapa.salones[n]) : 'x:' + n), NP = F.casillas.length, lleno = v => Array(ND).fill(String(v).repeat(NP));
+    D.casillas = F.casillas.map(c => ({ n: String(c.n), i: hora(c.i), f: hora(c.f), j: 0 })); D.jornadas = O.jornadas(D.casillas); const J = D.casillas.map(c => c.j), prim = D.jornadas.map((_, j) => J.indexOf(j)), fijo = F.bloques.filter(b => b.d >= 0);
+    // ¿Los salones entran siempre a la primera hora de la jornada?
+    const usoS = {}, usoD = {}; fijo.forEach(b => { for (let p = b.p; p < b.p + b.dur; p++) { b.salones.forEach(s => ((usoS[kS(s)] = usoS[kS(s)] || {})[b.d * NP + p] = 1)); b.docentes.forEach(t => ((usoD[kD(t)] = usoD[kD(t)] || {})[b.d * NP + p] = 1)); } });
+    D.jornadas.forEach((x, j) => { let si = 0, n = 0; Object.values(usoS).forEach(u => { for (let d = 0; d < ND; d++) { const ps = J.map((_, p) => p).filter(p => J[p] === j && u[d * NP + p]); if (ps.length) { n++; if (ps[0] === prim[j]) si++; } } }); x.entra = !n || si / n >= .8; });
+    const cambia = (d, dia, p, v) => { d[dia] = d[dia].slice(0, p) + v + d[dia].slice(p + 1); };
+    // Disponibilidad: la del .roz; si no hay, la que se ve en el horario (días y jornadas en que da clase; horas que usa cada salón)
+    [...new Set(F.bloques.flatMap(b => b.docentes))].forEach(n => { const k = kD(n), u = usoD[k] || {}; if (D.docentes[k]) return; if (F.dispo) { D.docentes[k] = { d: F.dispo.docentes[n] || lleno(4) }; return; } const ds = new Set(Object.keys(u).map(x => x / NP | 0)), js = new Set(Object.keys(u).map(x => J[x % NP])), d = lleno(0); for (let y = 0; y < ND; y++) for (let p = 0; p < NP; p++) if (!ds.size || (js.has(J[p]) && (ds.size > 4 || ds.has(y)))) cambia(d, y, p, 4); D.docentes[k] = { d }; });
+    [...new Set(F.bloques.flatMap(b => b.salones))].forEach(n => { const k = kS(n), u = usoS[k] || {}, d = lleno(0); if (D.salones[k]) return; if (F.dispo?.salones[n]) { D.salones[k] = { d: F.dispo.salones[n] }; return; } const ps = new Set(Object.keys(u).map(x => x % NP)), js = new Set([...ps].map(p => J[p])); for (let y = 0; y < ND; y++) for (let p = 0; p < NP; p++) if (!ps.size || ps.has(p)) cambia(d, y, p, 4); else if (js.has(J[p]) && !D.jornadas[J[p]].entra) cambia(d, y, p, 2); D.salones[k] = { d }; });
+    const ya = new Map(); F.bloques.forEach(b => { const t = [...new Set(b.docentes.map(kD))], c = [...new Set(b.salones.map(kS))], clave = JSON.stringify([b.m, t, c, b.a]); let g = ya.get(clave); if (g === undefined) { g = D.cursos.length; ya.set(clave, g); let a = -1; if (b.a) { a = D.aulas.indexOf(b.a); if (a < 0) a = D.aulas.push(b.a) - 1; } const x = { m: b.m, t, c, s: [], a }; if (F.dispo?.cursos[b.m]) x.d = F.dispo.cursos[b.m]; D.cursos.push(x); } D.cursos[g].s.push(b.dur); D.fichas.push({ g, dur: b.dur, k: b.d < 0 ? -1 : b.d * NP + b.p, ...(b.fija ? { f: 1 } : {}) }); });
+    // Donde ya hay clase, la casilla queda abierta aunque en aSc estuviera cerrada (allá se puede colocar a la fuerza)
+    const abiertas = abrirUsadas(D);
+    if (F.guias) D.guias = Object.fromEntries(Object.entries(F.guias).filter(([n]) => D.salones[kS(n)]).map(([n, l]) => [kS(n), l.map(kD)]));
+    D.cursos.forEach(x => x.s.sort((p, q) => q - p));
+    // Tamaño usual de las sesiones en cada jornada: los que llevan al menos una de cada diez
+    D.jornadas.forEach((x, j) => { const l = D.fichas.filter(f => f.k >= 0 && J[f.k % NP] === j).map(f => f.dur), t = [...new Set(l)].filter(n => l.filter(y => y === n).length >= l.length / 10); if (t.length) x.ses = [Math.min(...t), Math.max(...t)]; });
+    // Las fichas van en el orden de sus cursos: así se guardan y así las recibe el motor
+    D.fichas = D.fichas.map((f, n) => [f, n]).sort((a, b) => a[0].g - b[0].g || a[1] - b[1]).map(x => x[0]); return { D, abiertas };
+  };
+  // ---------- Partir de un horario que ya se usó ----------
+  // Un horario publicado no dice la disponibilidad, las reglas ni qué fichas estaban bloqueadas. Los que no lo guardaron con su versión lo toman del
+  // borrador de su ciclo que más se les parezca: las casillas se buscan por su hora y cada curso por su nombre, salones, docentes y aula
+  const reloj = c => `${hora(c.i)}-${hora(c.f)}`, quien = (x, A) => JSON.stringify([G.plano(x.m), [...x.c].sort(), [...x.t].sort(), x.a >= 0 ? G.plano(A[x.a]) : '']), lugares = D => { const NP = D.casillas.length, q = D.cursos.map(x => quien(x, D.aulas)); return D.fichas.map(f => (f.k < 0 ? '' : `${q[f.g]}|${f.k / NP | 0}|${reloj(D.casillas[f.k % NP])}|${f.dur}`)); };
+  O.iguales = (D, B) => { const s = new Set(lugares(B)); return lugares(D).filter(x => x && s.has(x)).length; };
+  O.heredar = (D, B) => {
+    const en = new Map(B.casillas.map((c, p) => [reloj(c), p])), va = D.casillas.map(c => en.get(reloj(c))), trae = (mio, suyo) => mio.map((x, d) => [...x].map((v, p) => (va[p] === undefined ? v : suyo[d][va[p]])).join('')), todo = Array(ND).fill('4'.repeat(D.casillas.length));
+    for (const cual of ['docentes', 'salones']) for (const k in D[cual]) if (B[cual][k]) D[cual][k] = { ...B[cual][k], d: trae(D[cual][k].d, B[cual][k].d) };
+    D.jornadas = D.jornadas.map((x, j) => { const n = B.jornadas.map(() => 0); D.casillas.forEach((c, p) => { if (c.j === j && va[p] !== undefined) n[B.casillas[va[p]].j]++; }); const m = Math.max(0, ...n); return m ? { ...B.jornadas[n.indexOf(m)] } : x; }); D.casillas.forEach((c, p) => { if (va[p] !== undefined) c.n = B.casillas[va[p]].n; });
+    D.reglas = { ...B.reglas }; if (B.tiempo) D.tiempo = B.tiempo; const suyo = new Map(B.cursos.map((x, g) => [quien(x, B.aulas), g])), fijas = new Set(lugares(B).filter((x, n) => x && B.fichas[n].f)), np = D.casillas.length, nb = B.casillas.length, aca = new Map(va.map((q, p) => [q, p]));
+    D.cursos.forEach((x, g) => { const s = suyo.get(quien(x, D.aulas)); if (s === undefined) return; if (B.cursos[s].d) x.d = trae(todo, B.cursos[s].d);
+      // Dos sesiones seguidas del curso se publican como un solo tramo: 2+1 y 1+2 se ven igual. Si ocupan lo mismo, quedan separadas como en el borrador
+      let otra = false; for (let d = 0; d < ND; d++) { const del = (F, c, n) => F.filter(f => f.g === c && f.k >= 0 && (f.k / n | 0) === d), mias = del(D.fichas, g, np), suyas = del(B.fichas, s, nb), ocupa = (l, de) => l.flatMap(f => Array.from({ length: f.dur }, (_, q) => de(f) + q)).sort((a, b) => a - b).join(), sitio = f => aca.get(f.k % nb);
+        if (!mias.length || ocupa(mias, f => f.k % np) !== ocupa(suyas, sitio)) continue; D.fichas = D.fichas.filter(f => !mias.includes(f)).concat(suyas.map(f => ({ g, dur: f.dur, k: d * np + sitio(f) }))); otra = true; } if (otra) x.s = D.fichas.filter(f => f.g === g).map(f => f.dur).sort((a, b) => b - a); });
+    D.fichas = D.fichas.map((f, n) => [f, n]).sort((a, b) => a[0].g - b[0].g || a[1] - b[1]).map(x => x[0]); lugares(D).forEach((x, n) => { if (fijas.has(x)) D.fichas[n].f = 1; }); abrirUsadas(D);
+  };
+  // Los salones de un ciclo son otros en el siguiente: pasan a los que se llaman igual y los demás quedan con su nombre. Los guías son de cada ciclo
+  O.pasar = (D, antes, hoy) => { const a = k => { const n = k.startsWith('x:') ? k.slice(2) : antes.get(k) || 'Salón eliminado'; return hoy.get(n) || 'x:' + n; }; D.salones = Object.fromEntries(Object.entries(D.salones).map(([k, x]) => [a(k), x])); D.cursos.forEach(x => { x.c = x.c.map(a); }); delete D.guias; };
+  O.cambiaClave = (D, cual, a, b) => { if (D[cual][a]) { D[cual][b] = D[cual][b] || D[cual][a]; delete D[cual][a]; } const cam = l => [...new Set(l.map(k => (k === a ? b : k)))]; D.cursos.forEach(x => { if (cual === 'salones') x.c = cam(x.c); else x.t = cam(x.t); }); if (D.guias) D.guias = Object.fromEntries(Object.entries(D.guias).map(([k, l]) => (cual === 'salones' ? [k === a ? b : k, l] : [k, cam(l)]))); };
+  O.quitaSalon = (D, k) => { const va = new Map(), l = []; D.cursos.forEach((x, g) => { x.c = x.c.filter(y => y !== k); if (x.c.length) { va.set(g, l.length); l.push(x); } }); D.cursos = l; D.fichas = D.fichas.filter(f => va.has(f.g)).map(f => ({ ...f, g: va.get(f.g) })); delete D.salones[k]; if (D.guias) delete D.guias[k]; };
+  // Quien entra recibe los cursos en el mismo lugar, con la disponibilidad de quien salió si todavía no tiene la suya. Donde ya da otra clase, o a
+  // una hora en que no puede, la ficha pasa a la bandeja. Devuelve cuántas
+  O.sustituye = (D, a, b) => { const NP = D.casillas.length, tramo = f => { const p = f.k % NP; return [f.k / NP | 0, aMin(D.casillas[p].i), aMin(D.casillas[p + f.dur - 1].f), p]; }, de = k => D.fichas.filter(f => f.k >= 0 && D.cursos[f.g].t.includes(k)), suyas = de(b), llegan = de(a).filter(f => !suyas.includes(f)); O.cambiaClave(D, 'docentes', a, b); let n = 0;
+    const ya = suyas.map(tramo), d = D.docentes[b]?.d; llegan.forEach(f => { const [x, i, z, p] = tramo(f); if (ya.some(y => y[0] === x && y[1] < z && i < y[2]) || d?.[x].slice(p, p + f.dur).includes('0')) { f.k = -1; delete f.f; n++; } }); return n; };
+
+  // Desde cero: los cursos del ciclo, con su docente y sus sesiones si ya se saben, y una jornada por armar
+  O.deCursos = (cursos, casillas, conId) => { const D = O.vacio(), juntos = new Map(), todo = () => ({ d: Array(ND).fill('4'.repeat(casillas.length)) }); D.casillas = casillas; D.jornadas = O.jornadas(D.casillas);
+    cursos.forEach(c => { const s = String(c.seccion_id); D.salones[s] = D.salones[s] || todo(); (c.sesiones?.length ? c.sesiones : [{ b: [] }]).forEach(y => { const ya = y.u && juntos.get(y.u); if (ya) { if (!ya.c.includes(s)) { ya.c.push(s); ya.i?.push(c.id); } return; } const t = (y.t?.length ? y.t : c.docente_id ? [c.docente_id] : []).map(String); t.forEach(k => { D.docentes[k] = D.docentes[k] || todo(); }); let a = -1; if (y.a) { a = D.aulas.indexOf(y.a); if (a < 0) a = D.aulas.push(y.a) - 1; } const x = { m: c.nombre, t, c: [s], s: [...y.b], a, ...(conId ? { i: [c.id] } : {}) }; D.cursos.push(x); if (y.u) juntos.set(y.u, x); }); });
+    D.fichas = D.cursos.flatMap((x, g) => x.s.map(dur => ({ g, dur, k: -1 }))); return { D, abiertas: 0 }; };
+
+  // ---------- Fichas y cursos de un borrador ----------
+  // Una ficha por cada sesión. Las que ya estaban conservan su lugar si duran lo mismo
+  O.emparejar = D => { const por = D.cursos.map(() => []); D.fichas.forEach(f => por[f.g]?.push(f)); D.fichas = D.cursos.flatMap((x, g) => x.s.map(dur => { const l = por[g]; let n = l.findIndex(f => f.dur === dur && f.k >= 0); if (n < 0) n = l.findIndex(f => f.dur === dur); return n < 0 ? { g, dur, k: -1 } : { ...l.splice(n, 1)[0], g }; })); };
+  O.quitaCurso = (D, g) => { D.cursos.splice(g, 1); D.fichas = D.fichas.filter(f => f.g !== g).map(f => ({ ...f, g: f.g > g ? f.g - 1 : f.g })); };
+  // Las fichas de un curso que ya no caben donde están pasan a la bandeja: a esa hora alguno de estos docentes o salones tiene otra clase, o no puede. Devuelve cuántas
+  O.revisaLugar = (D, g, ts, cs) => { const NP = D.casillas.length, tramo = f => { const p = f.k % NP; return [f.k / NP | 0, aMin(D.casillas[p].i), aMin(D.casillas[p + f.dur - 1].f), p]; }, x = D.cursos[g]; let n = 0;
+    const otras = D.fichas.filter(f => f.k >= 0 && f.g !== g && (D.cursos[f.g].t.some(k => ts.includes(k)) || D.cursos[f.g].c.some(k => cs.includes(k)))).map(tramo), abierto = [...ts.map(k => D.docentes[k]), ...cs.map(k => D.salones[k])].filter(Boolean);
+    if (x) D.fichas.forEach(f => { if (f.g !== g || f.k < 0) return; const [d, i, z, p] = tramo(f); if (abierto.some(y => y.d[d].slice(p, p + f.dur).includes('0')) || otras.some(y => y[0] === d && y[1] < z && i < y[2])) { f.k = -1; delete f.f; n++; } }); return n; };
+  // Quien llega a un borrador donde no estaba trae todas sus horas abiertas. n: todavía no se ha marcado su tiempo adecuado
+  O.conDocentes = (D, ts) => ts.forEach(k => { D.docentes[k] = D.docentes[k] || { d: Array(ND).fill('4'.repeat(D.casillas.length)), n: 1 }; });
+  O.cambiaDocente = (D, g, t) => { const x = D.cursos[g], entran = t.filter(k => !x.t.includes(k)); x.t = [...t]; O.conDocentes(D, entran); return entran.length ? O.revisaLugar(D, g, entran, []) : 0; };
+
+  // ---------- Un borrador y la pantalla Cursos ----------
+  // Empareja los cursos de un borrador con los del ciclo: pares [{ g: el del borrador, x: como está en Cursos }], faltan (en el borrador) y sobran (en Cursos no están).
+  // Un curso puede tener dos partes con distinto docente: primero van las iguales, luego las del mismo docente, las de las mismas sesiones y el resto
+  const ord = l => [...l].sort((p, q) => q - p).join('+'), mismos = (a, b) => [...a].sort().join() === [...b].sort().join();
+  O.comparar = (D, cursos) => { const T = O.deCursos(cursos, D.casillas, true).D, clave = x => JSON.stringify([G.plano(x.m), [...x.c].sort()]), mios = new Map(), pares = []; let faltan = T.cursos; D.cursos.forEach((x, g) => { const k = clave(x); mios.set(k, [...(mios.get(k) || []), g]); });
+    const doc = (y, x) => mismos(y.t, x.t), ses = (y, x) => !x.s.length || ord(y.s) === ord(x.s), aula = (y, x) => G.plano(D.aulas[y.a] ?? '') === G.plano(T.aulas[x.a] ?? '');
+    for (const igual of [[aula, doc, ses], [doc, ses], [aula, doc], [doc], [aula, ses], [ses], []]) faltan = faltan.filter(x => { const l = mios.get(clave(x)) || [], n = l.findIndex(g => igual.every(q => q(D.cursos[g], x))); if (n < 0) return true; pares.push({ g: l.splice(n, 1)[0], x }); return false; });
+    return { pares, faltan: faltan.map(x => ({ ...x, a: T.aulas[x.a] || '' })), sobran: [...mios.values()].flat() }; };
+
+  // Cursos dice quién da cada curso. D.cur es cómo estaba la última vez que se compararon: { c: [[curso, salón, nombre, docente, sesiones]], s: { salón: nombre },
+  // g: { salón: guías } }. Con eso se sabe de qué lado cambió lo que no es igual: lo que cambió allá entra solo; lo que se cambió aquí se queda, y pasa a Cursos al
+  // publicar. Lo que cambió en los dos lados, o sacaría fichas de su lugar, se pregunta
+  const fila = c => [c.id, c.seccion_id, c.nombre, c.docente_id, c.sesiones || 0], deFila = ([id, seccion_id, nombre, docente_id, s]) => ({ id, seccion_id, nombre, docente_id, sesiones: s || null }), partes = c => (c.sesiones?.length ? c.sesiones : [{ b: [] }]);
+  const dan = c => JSON.stringify(partes(c).map(y => (y.t?.length ? y.t : c.docente_id ? [c.docente_id] : []))), van = c => JSON.stringify(partes(c).map(y => ord(y.b))), conQuien = cursos => { const m = new Map(); cursos.forEach(c => partes(c).forEach(y => { if (y.u) m.set(y.u, [...(m.get(y.u) || []), c.seccion_id]); })); return c => JSON.stringify(partes(c).map(y => { const l = [...new Set(m.get(y.u))].sort((a, b) => a - b); return l.length > 1 ? l : []; })); }, guiasDe = secs => Object.fromEntries(secs.filter(s => s.guias?.length).map(s => [s.id, s.guias.map(g => String(g.id))]));
+  O.fotoCursos = (D, cursos, secs, menos = []) => ({ c: cursos.filter(c => D.salones[c.seccion_id]).map(fila), s: Object.fromEntries(secs.filter(s => !menos.includes(String(s.id))).map(s => [s.id, s.salon])), g: guiasDe(secs) });
+
+  // Lo que no es igual, uno por uno: { que, tipo, g: curso del borrador, x: como está en Cursos, i: sus números allá }
+  //   que: docente, ses (periodos o sesiones), junta (lo reciben juntos otros salones), falta (aquí no está) o sobra (ya no está en Cursos)
+  //   tipo: entra (cambió allá y aquí no se había tocado), pide (hay que elegir) o aqui (se cambió aquí a propósito). manda: en los docentes vale siempre Cursos
+  O.clasifica = (D, cursos, manda) => {
+    const { pares, faltan, sobran } = O.comparar(D, cursos), hoy = new Map(cursos.map(c => [c.id, c])), antes = D.cur && new Map(D.cur.c.map(f => [f[0], deFila(f)])), base = new Map(antes ? O.comparar(D, [...antes.values()]).pares.map(p => [p.g, p.x]) : []), l = [];
+    const cambio = (i, f, f0 = f) => !antes || i.some(id => !antes.has(id) || !hoy.has(id) || f0(antes.get(id)) !== f(hoy.get(id))), con = conQuien(cursos), con0 = antes && conQuien([...antes.values()]), tocados = new Set(), puesta = g => D.fichas.some(f => f.g === g && f.k >= 0), va = (que, tipo, g, x, i) => l.push({ que, tipo, g, x, i });
+    pares.forEach(({ g, x }) => { const y = D.cursos[g], b = base.get(g);
+      if (!mismos(x.t, y.t)) { const n = cambio(x.i, dan), igual = b && mismos(b.t, y.t); if (n && igual) va('docente', 'entra', g, x, x.i); else if (x.t.length) va('docente', manda ? 'entra' : n ? 'pide' : 'aqui', g, x, x.i); }
+      if (x.s.length && ord(x.s) !== ord(y.s)) va('ses', !cambio(x.i, van) ? 'aqui' : b && !puesta(g) && ord(b.s) === ord(y.s) ? 'entra' : 'pide', g, x, x.i); });
+    faltan.filter(x => x.c.every(k => D.salones[k])).forEach(x => { const suyo = y => G.plano(y.m) === G.plano(x.m) && y.c.some(k => x.c.includes(k)), ya = sobran.filter(g => suyo(D.cursos[g])), sabido = antes && x.i.every(id => antes.has(id));
+      if (!ya.length) return va('falta', sabido && !cambio(x.i, van) && !cambio(x.i, con, con0) ? 'aqui' : !sabido && !D.cursos.some(suyo) && (antes || manda) ? 'entra' : 'pide', undefined, x, x.i);
+      // aquí está, pero lo reciben otros salones juntos
+      ya.forEach(g => tocados.add(g)); const otro = f => !ya.some(g => f(D.cursos[g])), nuevo = cambio(x.i, con, con0) || (cambio(x.i, dan) && otro(y => mismos(y.t, x.t))) || (x.s.length && cambio(x.i, van) && otro(y => ord(y.s) === ord(x.s)));
+      va('junta', !nuevo ? 'aqui' : antes && ya.every(g => base.has(g) && !puesta(g)) ? 'entra' : 'pide', ya[0], x, x.i); l.at(-1).ya = ya.map(g => D.cursos[g]); });
+    sobran.filter(g => !tocados.has(g)).forEach(g => { const b = base.get(g); if (b && cambio(b.i, van)) return va('sobra', !puesta(g) && !b.i.some(id => hoy.has(id)) ? 'entra' : 'pide', g, null, b.i);
+      const y = D.cursos[g], par = !antes && pares.find(p => G.plano(p.x.m) === G.plano(y.m) && mismos(p.x.c, y.c)); if (par) return va('sobra', 'pide', g, null, par.x.i); // la primera vez no se sabe si es de aquí: allá ese curso no tiene esta parte
+      const p = l.find(z => z.que === 'docente' && G.plano(D.cursos[z.g].m) === G.plano(y.m) && mismos(D.cursos[z.g].c, y.c) && mismos(D.cursos[z.g].t, y.t)); if (p) va('docente', p.tipo, g, p.x, p.i); }); // aquí se partió en dos: su otra parte cambia igual
+    return l; };
+
+  // Agrega un curso como está en Cursos
+  O.traeCurso = (D, x) => { let a = -1; if (x.a) { a = D.aulas.findIndex(n => G.plano(n) === G.plano(x.a)); if (a < 0) a = D.aulas.push(x.a) - 1; } O.conDocentes(D, x.t); const y = { m: x.m, t: [...x.t], c: [...x.c], s: [...x.s], a }; D.cursos.push(y); return y; };
+  // Une o separa los salones de un curso como están en Cursos. Al unir, la clase se queda en el lugar que ya tenía uno de ellos, si a los demás les queda libre; al separar, lo conserva el salón que se queda
+  O.juntaCurso = (D, x, ya) => { const de = ya.filter(y => D.cursos.includes(y) && y.c.some(k => x.c.includes(k))), puestas = y => D.fichas.filter(f => D.cursos[f.g] === y && f.k >= 0).length; let y = de.find(z => mismos(z.c, x.c)) || de.filter(z => z.c.every(k => x.c.includes(k))).sort((a, b) => puestas(b) - puestas(a))[0], n = 0;
+    de.filter(z => z !== y).forEach(z => { z.c = z.c.filter(k => !x.c.includes(k)); }); const llegan = y ? x.c.filter(k => !y.c.includes(k)) : [];
+    for (let g = D.cursos.length; g--;) if (!D.cursos[g].c.length) O.quitaCurso(D, g); if (!y) return { y: O.traeCurso(D, { ...x, a: x.a || D.aulas[de[0]?.a] }), n };
+    y.c = [...x.c]; if (x.s.length) y.s = [...x.s]; const g = D.cursos.indexOf(y); n = O.cambiaDocente(D, g, x.t.length ? x.t : y.t) + O.revisaLugar(D, g, [], llegan); return { y, n }; };
+  // Aplica lo elegido de esa lista. Devuelve qué se movió: { docente: [{ x, de }], ses: [x], juntas: [x], nuevos: [x], quitados: [[nombre, salón]], bandeja: fichas que salieron de su lugar }
+  const vacio = () => ({ docente: [], ses: [], juntas: [], nuevos: [], quitados: [], bandeja: 0 });
+  O.aplica = (D, l, r = vacio()) => { l.map(y => ({ ...y, y: D.cursos[y.g] })).forEach(({ que, y, x, ya }) => {
+      if (que === 'junta') { const z = O.juntaCurso(D, x, ya); r.juntas.push(z.y); r.bandeja += z.n; } else if (y && !D.cursos.includes(y)) return; else if (que === 'docente') { r.docente.push({ x: y, de: y.t }); r.bandeja += O.cambiaDocente(D, D.cursos.indexOf(y), x.t); } else if (que === 'ses') { y.s = [...x.s]; r.ses.push(y); } else if (que === 'falta') r.nuevos.push(O.traeCurso(D, x)); else { r.quitados.push([y.m, y.c[0]]); O.quitaCurso(D, D.cursos.indexOf(y)); } });
+    if (l.length) O.emparejar(D); return r; };
+
+  // Trae a un borrador lo que cambió en Cursos y en Salones. Cambia D y dice qué entró: lo de O.aplica más nombre: [[antes, ahora]], salones: los que ya no existen,
+  // guias, mas: salones nuevos que este borrador no lleva, y hubo: si cambió algo
+  O.alDia = (D, cursos, secs, manda) => {
+    const hay = new Set(secs.map(s => String(s.id))), antes = D.cur, viejas = new Map((antes?.c || []).map(f => [f[0], [...f]])), hoy = new Map(cursos.map(c => [c.id, c])), es = (x, s, m) => x.c.includes(String(s)) && G.plano(x.m) === G.plano(m), r = { ...vacio(), nombre: [], salones: [] };
+    Object.keys(D.salones).filter(k => !k.startsWith('x:') && !hay.has(k)).forEach(k => { r.salones.push(antes?.s[k] || ''); O.quitaSalon(D, k); });
+    viejas.forEach((f, id) => { const [, s, m] = f, c = hoy.get(id), n = c?.nombre;
+      if (!c) return D.cursos.filter(x => x.c.length > 1 && es(x, s, m)).forEach(x => { x.c = x.c.filter(k => k !== String(s)); r.quitados.push([m, String(s)]); }); // de una clase conjunta sale solo ese salón
+      if (n === m) return; f[2] = n; if (G.plano(n) !== G.plano(m) && D.cursos.some(x => es(x, s, n))) return;
+      D.cursos.filter(x => es(x, s, m) && x.c.every(k => cursos.some(z => String(z.seccion_id) === k && G.plano(z.nombre) === G.plano(n)))).forEach(x => { x.m = n; if (!r.nombre.some(y => y[0] === m && y[1] === n)) r.nombre.push([m, n]); }); });
+    if (antes) D.cur = { ...antes, c: [...viejas.values()] };
+    for (let n = 0, l; n < 4 && (l = O.clasifica(D, cursos, manda).filter(y => y.tipo === 'entra')).length; n++) O.aplica(D, l, r); // si por el docente salieron sus fichas, después también entran sus periodos
+    const g = guiasDe(secs); if (antes && D.guias) Object.keys(D.guias).forEach(k => { if (JSON.stringify(g[k]) === JSON.stringify(antes.g[k])) return; if (g[k]) D.guias[k] = g[k]; else delete D.guias[k]; r.guias = true; });
+    r.mas = antes ? secs.filter(s => !D.salones[s.id] && !(s.id in antes.s) && cursos.some(c => c.seccion_id === s.id)).map(s => String(s.id)) : [];
+    r.hubo = !!(r.docente.length || r.ses.length || r.juntas.length || r.nuevos.length || r.quitados.length || r.nombre.length || r.salones.length || r.guias);
+    // Lo que falta elegir se queda anotado como estaba: así se sigue preguntando hasta que se conteste
+    const pide = new Set(O.clasifica(D, cursos).filter(y => y.tipo === 'pide').flatMap(y => y.i)); if (antes || !pide.size) { const f = O.fotoCursos(D, cursos, secs, r.mas); f.c = [...f.c.filter(y => !pide.has(y[0])), ...[...viejas.values()].filter(y => pide.has(y[0]))]; D.cur = f; }
+    return r; };
+  O.periodos = (ini, min, n, tras, rec) => { const l = []; let t = aMin(ini); for (let k = 0; k < n; k++) { l.push({ n: String(k + 1), i: deMin(t), f: deMin(t + min), j: 0 }); t += min; if (tras && rec && k + 1 === tras) t += rec; } return l; };
+
+  // Recreos que se deducen de un horario ya hecho: casilla que un salón no usa ningún día, aunque ese día tenga clase antes y después
+  O.recreos = (periodos, lecciones) => { const ps = periodos.filter(p => p.i && p.f), jor = O.jornadas(ps.map(p => ({ ...p }))) && (() => { const c = ps.map(p => ({ i: p.i, f: p.f })); O.jornadas(c); return new Map(ps.map((p, k) => [p.n, c[k].j])); })(), uso = {}; lecciones.forEach(l => l.salones.forEach(s => { (uso[s] = uso[s] || [[], [], [], [], []])[l.d]?.push(l.p); })); const r = {};
+    for (const s in uso) for (const p of ps) if (!uso[s].some(d => d.includes(p.n)) && uso[s].some(d => d.some(x => x < p.n && jor.get(x) === jor.get(p.n)) && d.some(x => x > p.n && jor.get(x) === jor.get(p.n)))) (r[p.n] = r[p.n] || []).push(s); return Object.entries(r).map(([p, salones]) => ({ p: +p, salones })); };
+
+  // Jornadas en que tiene clase quien ve un horario, en orden, con sus periodos a la semana: [{ n: 'Vespertina', c: 35 }]
+  O.jornadasDe = (periodos, lecciones) => { const ps = periodos.filter(p => p.i && p.f), cs = ps.map(p => ({ i: p.i, f: p.f })), js = O.jornadas(cs), de = new Map(ps.map((p, k) => [p.n, cs[k].j])); return js.map((x, j) => ({ n: x.n, c: lecciones.filter(l => de.get(l.p) === j).length })).filter(x => x.c); };
+  // Receso de quien ve un horario, día por día. El de un salón es el de su ciclo; el de un docente, el del salón de donde viene o al que va, si ese día tiene clase antes y después.
+  // Quien da en básico y en diversificado puede tenerlo a una hora distinta cada día. dias: de lunes a viernes, los periodos de receso; filas: los que son receso toda la semana
+  O.recesos = (periodos, lecciones, recreos) => { const ps = periodos.filter(p => p.i && p.f), cs = ps.map(p => ({ i: p.i, f: p.f })); O.jornadas(cs); const jor = new Map(ps.map((p, k) => [p.n, cs[k].j])), toca = (y, l) => l.some(x => x.salones.some(s => y.salones.includes(s)));
+    const dias = Array.from({ length: ND }, (_, d) => (recreos || []).flatMap(y => { const l = lecciones.filter(x => x.d === d && jor.get(x.p) === jor.get(y.p)), a = Math.max(...l.filter(x => x.p < y.p).map(x => x.p)), b = Math.min(...l.filter(x => x.p > y.p).map(x => x.p)); if (!isFinite(a) || !isFinite(b) || l.some(x => x.p === y.p)) return []; const v = toca(y, l.filter(x => x.p === a)), w = toca(y, l.filter(x => x.p === b)); return v || w ? [{ p: y.p, a, v }] : []; })
+      .filter((x, _, l) => x.v || !l.some(z => z.a === x.a && z.v)).map(x => x.p)); // entre dos clases, primero el del salón de donde viene
+    const filas = [...new Set(dias.flat())].filter(p => !lecciones.some(x => x.p === p) && dias.every(l => l.includes(p) || !l.some(q => jor.get(q) === jor.get(p)))); return { dias, filas }; };
+})();
