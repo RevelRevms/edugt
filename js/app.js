@@ -71,6 +71,11 @@
     const { error } = await G.sb.auth.signInWithPassword({ email: G.correo, password: a }); if (!error) return true; await G.cerrarSesion(); entrada('Tu clave ya cambió. Entra de nuevo con la clave nueva.'); return false; };
   // Solo cierra la sesión de este equipo; las de otros equipos siguen abiertas
   G.cerrarSesion = async () => { G.saliendo = true; try { await G.sb.auth.signOut({ scope: 'local' }); } catch { /* */ } G.ses = null; G.correo = G.uid = ''; G.saliendo = false; };
+  // Confirma la contraseña de la cuenta que está abierta con una conexión aparte, para no tocar la sesión en uso. Devuelve el error, o nada si es correcta
+  G.comprobarClave = async clave => {
+    const c = window.supabase.createClient(G.cfg.url, G.cfg.llave, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'gestor-comprobar' } }), { error } = await c.auth.signInWithPassword({ email: G.correo, password: clave });
+    if (!error) await c.auth.signOut({ scope: 'local' }).catch(() => {}); return error;
+  };
   function primeraClave(ses) {
     G.pintar(app, h`<div class="entrada"><div class="entrada-caja"><h1>Crea tu clave</h1><p class="lugar">Hola, ${ses.nombre}. La clave que te dieron es temporal; escribe una que solo tú conozcas.</p><form id="f-clave" novalidate>${G.camposClave()}<p class="error" role="alert" hidden></p><button class="b b-1" type="submit">Guardar y entrar</button></form><div class="pie"><button type="button" class="enlace" data-a="salir">Salir</button></div></div></div>`);
     app._acciones = { salir: () => G.salir() };
@@ -150,24 +155,28 @@
   // Actualiza ciclos y menú sin redibujar la pantalla (por ejemplo, al subir el primer horario aparece su pestaña)
   G.actualizarMenu = async () => { const s = await G.rpc('mi_sesion'); G.ses.ciclos = s.ciclos; G.ciclo = s.ciclos.find(c => c.id === G.ciclo?.id) || G.ciclo; G.pintar($('.menu nav'), lateral()); filtrar(); marcar(location.hash.replace(/^#\/?/, '').split('?')[0] || 'inicio'); };
 
+  // Botón con el nombre de quien entró y su menú. El kiosco usa el mismo, solo con la opción de salir
+  G.menuPerfil = (opciones = '') => h`<div style="position:relative"><button type="button" class="b-banner" data-a="usuario" aria-haspopup="true" aria-expanded="false" aria-label="Perfil de ${G.ses.nombre}">${i('perfil')}<span class="quien">${G.ses.nombre}</span></button><div class="flotante-menu" id="menu-usuario" hidden><p><strong>${G.ses.nombre}</strong><small>${G.ses.roles.join(', ')}</small></p>
+        ${opciones}<button type="button" data-a="salir">${i('salir')} Cerrar sesión</button></div></div>`;
+  G.abrirPerfil = (b = $('[data-a=usuario]'), si = $('#menu-usuario').hidden) => { $('#menu-usuario').hidden = !si; b.setAttribute('aria-expanded', String(si)); };
+
   function armazon() {
     const s = G.ses, inst = s.institucion; replegar = false; document.body.className = G.leerLocal('iconos', false) ? 'solo-iconos' : '';
     G.pintar(app, h`<header class="banner"><div class="banner-izq"><button type="button" class="b-banner" data-a="menu" aria-label="Mostrar u ocultar el menú">${i('menu')}</button><a href="#/inicio" aria-label="Ir al inicio"><img src="${G.publico(inst.logo) || 'images/logo.png'}" alt=""></a>
         ${s.ciclos.length ? h`<span class="ciclo ${G.soloLectura() ? 'cerrado' : ''}" title="${G.soloLectura() ? 'Ciclo cerrado: solo se consulta' : 'Ciclo escolar'}">${i(G.soloLectura() ? 'candado' : 'calendario')}<small>${{ cerrado: 'Cerrado', preparacion: 'Nuevo' }[G.ciclo?.estado] || 'Ciclo'}</small>${s.ciclos.length > 1 ? h`<select id="sel-ciclo" aria-label="Ciclo escolar">${[['activo', 'Activo'], ['preparacion', 'En preparación'], ['cerrado', 'Cerrados, solo consulta']].map(([e, t]) => { const l = s.ciclos.filter(c => c.estado === e); return l.length ? h`<optgroup label="${t}">${l.map(c => h`<option value="${c.id}" ${c.id === G.ciclo?.id ? h`selected` : ''}>${c.nombre}</option>`)}</optgroup>` : ''; })}</select>${i('abajo')}` : h`<b>${s.ciclos[0].nombre}</b>`}</span>` : ''}</div>
       <div class="nombre">${inst.nombre_corto || inst.nombre}</div>
-      <div class="banner-der"><a class="b-banner" href="#/inicio" aria-label="Avisos" id="campana">${i('campana')}<span class="punto" hidden></span></a><div style="position:relative"><button type="button" class="b-banner" data-a="usuario" aria-haspopup="true" aria-expanded="false">${i('perfil')}<span class="quien">${s.nombre}</span></button><div class="flotante-menu" id="menu-usuario" hidden><p><strong>${s.nombre}</strong><small>${s.roles.join(', ')}</small></p>
-        <a href="#/perfil">${i('perfil')} Mi perfil y clave</a>${s.avisos ? h`<button type="button" data-a="avisos">${i('campana')} Avisos de cambio de clase</button>` : ''}<button type="button" data-a="color">${i('color')} Color del sistema</button><button type="button" data-a="salir">${i('salir')} Cerrar sesión</button></div></div></div></header>
+      <div class="banner-der"><a class="b-banner" href="#/inicio" aria-label="Avisos" id="campana">${i('campana')}<span class="punto" hidden></span></a>${G.menuPerfil(h`<a href="#/perfil">${i('perfil')} Mi perfil y clave</a>${s.avisos ? h`<button type="button" data-a="avisos">${i('campana')} Avisos de cambio de clase</button>` : ''}<button type="button" data-a="color">${i('color')} Color del sistema</button>`)}</div></header>
       <div class="marco"><aside class="menu" aria-label="Menú principal">${opciones().filter(([, v]) => !v.oculta).length > 15 ? h`<div class="menu-busca"><button type="button" data-a="buscar" aria-label="Buscar en el menú" title="Buscar en el menú (Ctrl + K)">${i('buscar')}</button><input type="search" id="busca-menu" placeholder="Buscar…" aria-label="Buscar en el menú" autocomplete="off" spellcheck="false" enterkeyhint="go"><kbd aria-hidden="true">Ctrl K</kbd></div><p id="busca-nada" class="oculto" role="status"></p>` : ''}<nav>${lateral()}</nav><div class="menu-pie"><button type="button" class="solo-instalable" data-a="instalar">${i('bajar')}<span>Instalar como app</span></button><button type="button" data-a="iconos">${i('lista')}<span>Solo íconos</span></button></div></aside><div class="velo-menu" data-a="menu"></div><main id="main" tabindex="-1"></main></div>`);
     app._acciones = {
       menu: () => { if (matchMedia('(max-width:820px)').matches) document.body.classList.toggle('menu-abierto'); else app._acciones.iconos(); }, iconos: () => { replegar = false; G.guardarLocal('iconos', document.body.classList.toggle('solo-iconos')); }, buscar: abrirBusca, instalar: G.instalar,
-      usuario: b => { const m = $('#menu-usuario'); m.hidden = !m.hidden; b.setAttribute('aria-expanded', String(!m.hidden)); }, avisos: G.verAvisos, salir: async () => { if (!(await G.dejar())) return; await G.avisosAlSalir(); return G.salir(); },
+      usuario: b => G.abrirPerfil(b), avisos: G.verAvisos, salir: async () => { if (!(await G.dejar())) return; await G.avisosAlSalir(); return G.salir(); },
       color: () => { const v = G.ventana({ titulo: 'Color del sistema', ancho: 'chica', cuerpo: h`<p>Solo cambia en este equipo.</p><div class="campo" style="margin-top:12px"><label for="col">Color</label><input type="color" id="col" value="${G.leerLocal('color', null) || inst.color}"></div>`, botones: h`<button type="button" class="b" data-a="quitar">Usar el de la institución</button><button type="button" class="b b-1" data-a="ok">Guardar</button>`, acciones: { quitar: () => { G.guardarLocal('color', null); vestir(inst); v.cerrar(); }, ok: () => { G.guardarLocal('color', $('#col', v.el).value); vestir(inst); v.cerrar(); } } }); },
     };
     const bm = $('#busca-menu'); if (bm) { bm.oninput = filtrar; bm.onkeydown = teclasBusca; }
     G.chat.montar();
     const sc = $('#sel-ciclo'); if (sc) sc.onchange = async () => { const a = +sc.value; if (!(await G.dejar())) { sc.value = G.ciclo.id; return; } G.cambiarCiclo(a); };
   }
-  document.addEventListener('click', e => { const m = $('#menu-usuario'); if (m && !m.hidden && !e.target.closest('[data-a=usuario]')) m.hidden = true; if (e.target.closest('.menu a')) { document.body.classList.remove('menu-abierto'); cerrarBusca(); } });
+  document.addEventListener('click', e => { const m = $('#menu-usuario'); if (m && !m.hidden && !e.target.closest('[data-a=usuario]')) G.abrirPerfil(undefined, false); if (e.target.closest('.menu a')) { document.body.classList.remove('menu-abierto'); cerrarBusca(); } });
 
   // ---------- Rutas: #/vista?dato=valor ----------
   let turno = 0; G.cambios = false; let hashAnterior = '';
