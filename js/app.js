@@ -104,7 +104,7 @@
     if (ses.tipo === 'estudiante') return G.portal(app);
     const previo = G.leerLocal('ciclo-' + ses.institucion.id, null); G.ciclo = ses.ciclos.find(c => c.id === previo && c.estado !== 'cerrado') || ses.ciclos.find(c => c.estado === 'activo') || ses.ciclos[0] || null;
     const trabajo = G.trabajo(ses.permisos); if (trabajo.length && trabajo.every(p => p === 'ingreso.kiosco')) return G.kiosco(app);
-    G.avisosAlEntrar(); armazon(); ruta(); if (!/^#?\/?(inicio)?$/.test(location.hash)) G.rpc('panel_inicio').then(p => { const n = (p.comunicados || []).filter(c => !c.leido).length + (p.permisos_por_revisar || []).length + (p.por_autorizar || []).length + (p.versiones || []).length + (p.solicitudes ? 1 : 0), t = $('#campana .punto'); if (t && n) { t.textContent = n; t.hidden = false; } }).catch(() => {});
+    G.avisosAlEntrar(); armazon(); ruta(); if (!/^#?\/?(inicio)?$/.test(location.hash)) G.rpc('panel_inicio').then(p => { const n = (p.comunicados || []).filter(c => !c.leido).length + (p.permisos_por_revisar || []).length + (p.por_autorizar || []).length + (p.bloques_visto || []).length + (p.versiones || []).length + (p.solicitudes ? 1 : 0), t = $('#campana .punto'); if (t && n) { t.textContent = n; t.hidden = false; } }).catch(() => {});
   }
   const sinRed = e => { G.pintar(app, h`<div class="entrada"><div class="entrada-caja"><h1>Sin conexión</h1><p class="lugar">${e.message}</p><button class="b b-1" type="button" data-a="otra">Reintentar</button></div></div>`); app._acciones = { otra: abrir }; };
   G.elegirCiclo = id => { G.ciclo = { ...(G.ses.ciclos.find(c => c.id === id) || {}), id }; G.guardarLocal('ciclo-' + G.ses.institucion.id, id); };
@@ -122,7 +122,7 @@
   const PALABRAS = {
     inicio: 'panel resumen cumpleaños', perfil: 'pin claves contraseñas cambiar cuenta',
     estudiantes: 'alumnos excel importar listado fichas dpi padres madres encargados teléfonos códigos inscribir agregar acceso en línea', carnes: 'tarjetas códigos credenciales imprimir', solicitudes: 'solicitudes registro inscripciones alumnos autorizar aprobar',
-    notas: 'calificaciones punteos cuadros', verificar: 'revisar calificaciones cuadros pendientes faltantes', boletas: 'calificaciones tarjetas libretas imprimir', bloques: 'bimestres unidades periodos autorizar publicar abrir cerrar',
+    notas: 'calificaciones punteos cuadros', verificar: 'revisar calificaciones cuadros pendientes faltantes', boletas: 'calificaciones tarjetas libretas imprimir', bloques: 'bimestres unidades periodos autorizar publicar abrir cerrar visto bueno aprobar firmar',
     asistencia: 'ausencias faltas tarde lista', 'asistencia-qr': 'cámara escanear lector código', 'reporte-asistencia': 'ausencias faltas mensual imprimir excel', 'permisos-estudiantes': 'alumnos ausencias salidas autorizar',
     incidencias: 'conducta comportamiento reportes faltas guía normativa', sanciones: 'conducta castigos suspensiones', faltas: 'conducta catálogo normativa', adecuaciones: 'curriculares apoyo', meritos: 'méritos puntos ranking canjes premios', recompensas: 'estrellas puntos premios catálogo',
     'asistencia-personal': 'entrada hora docentes maestros profesores reporte mensual', 'mis-permisos': 'solicitar ausencias igss', 'permisos-personal': 'ausencias igss docentes maestros profesores autorizar', kiosco: 'pin marcar entrada docentes maestros', personal: 'docentes maestros profesores cuentas accesos claves contraseñas administradores',

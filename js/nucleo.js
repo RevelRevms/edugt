@@ -214,10 +214,10 @@
 
   // ---------- Archivos ----------
   G.bajar = (nombre, contenido, tipo) => { const u = URL.createObjectURL(contenido instanceof Blob ? contenido : new Blob([contenido], { type: tipo || 'application/json' })); const a = document.createElement('a'); a.href = u; a.download = nombre; a.click(); setTimeout(() => URL.revokeObjectURL(u), 5000); };
-  G.excel = async (nombre, hojas) => { // hojas: [{ nombre, cols: [{t, w}], filas: [[…]] , titulo }]
+  G.excel = async (nombre, hojas) => { // hojas: [{ nombre, cols: [{t, w}], filas: [[…]] , titulo }]. Una celda con color va como { v, fondo, tinta }, en #rrggbb
     await G.libreria('lib/exceljs.min.js'); const wb = new window.ExcelJS.Workbook(); const color = 'FF' + ((G.ses?.institucion?.color) || '#005f99').slice(1).toUpperCase();
     for (const x of hojas) { const ws = wb.addWorksheet(x.nombre.replace(/[\\/?*[\]:]/g, ' ').slice(0, 31), { views: [{ state: 'frozen', ySplit: x.titulo ? 2 : 1 }] }); if (x.titulo) { ws.addRow([x.titulo]).font = { bold: true, size: 13 }; }
-      const r = ws.addRow(x.cols.map(c => c.t)); r.eachCell(c => { c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: color } }; c.alignment = { vertical: 'middle', wrapText: true }; }); x.filas.forEach(f => ws.addRow(f)); x.cols.forEach((c, i) => { ws.getColumn(i + 1).width = c.w || Math.max(8, c.t.length + 3); }); }
+      const r = ws.addRow(x.cols.map(c => c.t)); r.eachCell(c => { c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: color } }; c.alignment = { vertical: 'middle', wrapText: true }; }); x.filas.forEach(f => { const y = ws.addRow(f.map(v => (v?.fondo ? v.v : v))); f.forEach((v, k) => { if (v?.fondo) Object.assign(y.getCell(k + 1), { fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF' + v.fondo.slice(1).toUpperCase() } }, font: { bold: true, color: { argb: 'FF' + v.tinta.slice(1).toUpperCase() } }, alignment: { horizontal: 'center' } }); }); }); x.cols.forEach((c, i) => { ws.getColumn(i + 1).width = c.w || Math.max(8, c.t.length + 3); }); }
     G.bajar(nombre.replace(/[^\p{L}\d ._-]/gu, '') + '.xlsx', new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
   };
   G.leerExcel = async archivo => { // devuelve filas de texto
@@ -256,7 +256,13 @@
     p._acciones = { cerrar, cambiar: () => { cerrar(); cambiar(); }, imprimir: async () => { await Promise.all(G.$$('img', p).map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; }))); document.title = titulo; window.print(); } };
     const sh = G.$('.imp-hoja select', p); if (sh) sh.onchange = () => { cerrar(); G.imprimir({ ...o, hoja: sh.value }); };
     document.body.append(p); document.body.classList.add('imprimiendo'); G.$('[data-a=imprimir]', p).focus();
+    // En las listas la letra sale del alto que le toca a cada renglón. Un nombre que no cabe en su columna se achica para no partirse, solo uno larguísimo va en dos líneas; y si algo no cabe todavía, baja toda la letra
+    const caben = l => { l.forEach(s => { s.style.cssText = ''; }); l.map(s => { const c = s.parentElement; return [s, (c.clientWidth - 2 * parseFloat(getComputedStyle(c).paddingLeft)) / s.offsetWidth, c.matches('.parado')]; }).forEach(([s, k, parado]) => { if (k < 1) s.style.cssText = `font-size:${Math.floor((parado ? k : Math.max(k, .7)) * 100)}%;white-space:${parado || k < .7 ? 'normal' : 'nowrap'}`; }); };
+    const ajustar = () => G.$$('.imp-lista table', p).forEach(t => { const z = t.parentElement, l = G.$$(':is(.nom,.parado) span', t); t.style.fontSize = ''; let f = Math.min(12, .7 * (z.clientHeight - t.tHead.offsetHeight) / t.tBodies[0].rows.length); do { t.style.fontSize = `${f}px`; caben(l); f -= .5; } while (f > 6 && t.offsetHeight > z.clientHeight + 1); });
+    ajustar(); if (document.fonts?.status === 'loading') document.fonts.ready.then(ajustar);
   };
+  // Listas en papel: la tabla ocupa todo el ancho y sus renglones se reparten el alto que quede (.imp-lista). Si no caben en una hoja se reparten por igual, y cada una va completa, con su encabezado y su pie
+  G.hojasLista = ({ titulo, sub, filas, tope, tabla, pie, estilo = '' }) => { const k = Math.ceil(filas.length / tope) || 1, t = Math.ceil(filas.length / k); return Array.from({ length: k }, (_, n) => { const l = filas.slice(n * t, n * t + t); return h`<section class="hoja hoja-h">${G.encabezado(titulo, k > 1 ? `${sub}, hoja ${n + 1} de ${k}` : sub)}<div class="imp-lista" style="--n:${l.length || 1};${estilo}"><table>${tabla(l)}</table></div>${pie}</section>`; }); };
   G.encabezado = (titulo, sub) => { const i = G.ses.institucion; return h`<header class="imp-enc"><img src="${G.publico(i.logo) || 'images/logo.png'}" alt=""><div><strong>${i.nombre}</strong><span>${i.lugar || ''}</span></div><div class="imp-tit"><strong>${titulo}</strong><span>${sub || ''}</span></div></header>`; };
 
   // ---------- QR en SVG (nítido a cualquier tamaño) ----------
@@ -290,7 +296,7 @@
     faltas: () => guardado('faltas', async () => { const l = await G.q(G.sb.from('faltas').select().order('descripcion')); return l.sort((a, b) => G.GRAVEDAD.indexOf(a.gravedad) - G.GRAVEDAD.indexOf(b.gravedad)); }), roles: () => guardado('roles', () => G.q(G.sb.from('roles').select().order('id'))),
   };
   // Versión que necesita esta página y la que tiene la base (0 si es anterior a que existiera el número)
-  G.VERSION_BASE = 14; let version; G.versionBase = async () => { if (!version) try { version = await G.rpc('version_base'); } catch (e) { if (e.codigo !== 'PGRST202') return G.VERSION_BASE; version = 1; } return version; };
+  G.VERSION_BASE = 17; let version; G.versionBase = async () => { if (!version) try { version = await G.rpc('version_base'); } catch (e) { if (e.codigo !== 'PGRST202') return G.VERSION_BASE; version = 1; } return version; };
   // Si dos grados tienen el mismo número, primero el que continúa una carrera y después el que la empieza
   G.ordenarGrados = (l, niveles) => { const n = new Map(niveles.map((x, k) => [x.id, k])), sigue = new Set(l.map(g => g.siguiente_id)); return l.sort((a, b) => n.get(a.nivel_id) - n.get(b.nivel_id) || a.orden - b.orden || sigue.has(b.id) - sigue.has(a.id) || texto(a.nombre, b.nombre)); };
   G.trabajo = l => l.filter(p => !/^inicio\.|^horarios\.avisos$/.test(p)); // permisos que abren algo: los del panel y los avisos solo muestran
