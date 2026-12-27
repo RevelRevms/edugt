@@ -290,7 +290,7 @@
     faltas: () => guardado('faltas', async () => { const l = await G.q(G.sb.from('faltas').select().order('descripcion')); return l.sort((a, b) => G.GRAVEDAD.indexOf(a.gravedad) - G.GRAVEDAD.indexOf(b.gravedad)); }), roles: () => guardado('roles', () => G.q(G.sb.from('roles').select().order('id'))),
   };
   // Versión que necesita esta página y la que tiene la base (0 si es anterior a que existiera el número)
-  G.VERSION_BASE = 13; let version; G.versionBase = async () => { if (!version) try { version = await G.rpc('version_base'); } catch (e) { if (e.codigo !== 'PGRST202') return G.VERSION_BASE; version = 1; } return version; };
+  G.VERSION_BASE = 14; let version; G.versionBase = async () => { if (!version) try { version = await G.rpc('version_base'); } catch (e) { if (e.codigo !== 'PGRST202') return G.VERSION_BASE; version = 1; } return version; };
   // Si dos grados tienen el mismo número, primero el que continúa una carrera y después el que la empieza
   G.ordenarGrados = (l, niveles) => { const n = new Map(niveles.map((x, k) => [x.id, k])), sigue = new Set(l.map(g => g.siguiente_id)); return l.sort((a, b) => n.get(a.nivel_id) - n.get(b.nivel_id) || a.orden - b.orden || sigue.has(b.id) - sigue.has(a.id) || texto(a.nombre, b.nombre)); };
   G.trabajo = l => l.filter(p => !/^inicio\.|^horarios\.avisos$/.test(p)); // permisos que abren algo: los del panel y los avisos solo muestran

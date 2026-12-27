@@ -41,7 +41,7 @@
     return { entra: 'Con la marca, ningún salón entra tarde: su primera clase es a la primera hora de la jornada.', ses: 'De cuántos periodos seguidos suelen ser las clases en esta jornada. Así se reparten los cursos.', rec: `Con la marca, esta hora es el receso de ${x.value} y no se le pone clase.` }[x.dataset.h] || null;
   };
 
-  V.generador = { titulo: 'Generador de horarios', icono: 'generador', grupo: 'Organización', permisos: ['horarios.generar'], modulo: 'horarios', ciclo: true, montar: (el, q) => { el._ayuda = explica; return q.id ? editor(el, +q.id) : lista(el, q.de); } };
+  V.generador = { titulo: 'Generador de horarios', icono: 'generador', grupo: 'Organización', permisos: ['horarios.generar'], modulo: 'generador', ciclo: true, montar: (el, q) => { el._ayuda = explica; return q.id ? editor(el, +q.id) : lista(el, q.de); } };
 
   // Docentes con clases en el borrador que ya no están activos en el personal
   const inactivos = (D, pers) => { const act = new Set(pers.filter(p => p.activo).map(p => String(p.id))); return [...new Set(D.cursos.flatMap(x => x.t))].filter(k => !k.startsWith('x:') && !act.has(k)); };
