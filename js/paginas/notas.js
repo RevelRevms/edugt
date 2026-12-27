@@ -68,7 +68,7 @@
       excel: () => G.excel(`Cuadro ${C.seccion.salon} ${nombreVer()}`, [{ nombre: 'Cuadro', titulo: `${C.seccion.salon}, ${nombreVer()}, ciclo ${G.ciclo.nombre}`, cols: [{ t: 'No.', w: 6 }, { t: 'Código', w: 12 }, { t: 'Estudiante', w: 42 }, ...C.cursos.map(k => ({ t: k.nombre, w: 13 }))], filas: alumnos().map(a => [a.clave, a.codigo, a.nombre, ...C.cursos.map(k => valor(a, k) ?? null)]) }]),
       imprimir: () => G.imprimir({ titulo: `Cuadro ${C.seccion.salon} ${nombreVer()}`, horizontal: true, margen: '9mm', hojas: G.hojasLista({ titulo: 'Cuadro de notas', sub: `${C.seccion.salon}, ${nombreVer()}, ciclo ${G.ciclo.nombre}`, filas: alumnos(), tope: C.cursos.length > 8 ? 34 : 38, estilo: C.cursos.length > 8 ? '--cab:34mm' : '--cab:12mm', // con muchos cursos, sus nombres van parados
         tabla: l => h`<colgroup><col style="width:8mm"><col class="c-nom">${C.cursos.map(() => h`<col>`)}</colgroup><thead><tr><th>No.</th><th class="nom">Estudiante</th>${C.cursos.map(k => h`<th class="${C.cursos.length > 8 ? 'parado' : ''}"><span>${k.nombre}</span></th>`)}</tr></thead><tbody>${l.map(a => h`<tr><td>${a.clave}</td><td class="nom"><span>${a.nombre}</span></td>${C.cursos.map(k => { const v = valor(a, k); return h`<td class="${baja(v, T.min)}">${v ?? ''}</td>`; })}</tr>`)}</tbody>`,
-        pie: h`<div class="firmas" style="padding-top:46px"><div>${(C.seccion.guias || []).map(g => g.nombre).join(' / ') || 'Maestro guía'}<br><small>Maestro guía</small></div><div>${G.ses.institucion.config?.director?.nombre || 'Dirección'}<br><small>${G.ses.institucion.config?.director?.cargo || 'Dirección'}</small></div></div>` }) }) };
+        pie: G.firmasSalon(C.seccion.guias) }) }) };
     await traer();
   } };
 

@@ -263,6 +263,8 @@
   };
   // Listas en papel: la tabla ocupa todo el ancho y sus renglones se reparten el alto que quede (.imp-lista). Si no caben en una hoja se reparten por igual, y cada una va completa, con su encabezado y su pie
   G.hojasLista = ({ titulo, sub, filas, tope, tabla, pie, estilo = '' }) => { const k = Math.ceil(filas.length / tope) || 1, t = Math.ceil(filas.length / k); return Array.from({ length: k }, (_, n) => { const l = filas.slice(n * t, n * t + t); return h`<section class="hoja hoja-h">${G.encabezado(titulo, k > 1 ? `${sub}, hoja ${n + 1} de ${k}` : sub)}<div class="imp-lista" style="--n:${l.length || 1};${estilo}"><table>${tabla(l)}</table></div>${pie}</section>`; }); };
+  // Firmas al pie de una lista del salón: su maestro guía (de Salones) y dirección (de Institución). Sin nombre queda la línea con el cargo
+  G.firmasSalon = (guias, alto = 46) => { const d = G.ses.institucion.config?.director, una = (nombre, cargo) => h`<div>${nombre ? h`${nombre}<br>` : ''}<small>${cargo}</small></div>`; return h`<div class="firmas" style="padding-top:${alto}px">${una((guias || []).map(g => g.nombre).join(' / '), 'Maestro guía')}${una(d?.nombre, d?.cargo || 'Dirección')}</div>`; };
   G.encabezado = (titulo, sub) => { const i = G.ses.institucion; return h`<header class="imp-enc"><img src="${G.publico(i.logo) || 'images/logo.png'}" alt=""><div><strong>${i.nombre}</strong><span>${i.lugar || ''}</span></div><div class="imp-tit"><strong>${titulo}</strong><span>${sub || ''}</span></div></header>`; };
 
   // ---------- QR en SVG (nítido a cualquier tamaño) ----------
