@@ -12,6 +12,7 @@ gestor-nube/
 ├── js/config.js            dirección y llave pública de tu Supabase  ← lo único que se llena
 ├── js/nucleo.js            funciones comunes, impresión, QR
 ├── js/app.js               entrada, menú y rutas
+├── js/antiguo.js           para que abra en teléfonos y navegadores antiguos (desde Chrome 80)
 ├── js/listas.js            listas largas que se despliegan y también se escriben para buscar
 ├── js/instalar.js, sw.js   instalar cada institución como app y recibir avisos
 ├── js/avisos.js            activar los avisos de cambio de clase
