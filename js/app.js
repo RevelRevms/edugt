@@ -65,10 +65,15 @@
   }
 
   // ---------- Cambio de clave ----------
-  G.camposClave = () => h`<div class="campo"><label for="k1">Clave nueva</label><input id="k1" name="k1" type="password" autocomplete="new-password" required minlength="8"><small>Al menos 8 caracteres, con letras y números.</small></div><div class="campo"><label for="k2">Repite la clave nueva</label><input id="k2" name="k2" type="password" autocomplete="new-password" required></div>`;
-  G.cambiarClave = async f => { const a = f.elements.k1.value, b = f.elements.k2.value; if (a !== b) throw new Error('Las dos claves no coinciden.'); await G.cuentas({ accion: 'mi_clave', clave: a });
-    // El cambio cierra la sesión actual: se entra de nuevo con la clave recién creada
-    const { error } = await G.sb.auth.signInWithPassword({ email: G.correo, password: a }); if (!error) return true; await G.cerrarSesion(); entrada('Tu clave ya cambió. Entra de nuevo con la clave nueva.'); return false; };
+  // Con la sesión abierta se pide también la clave actual, para que nadie se quede con una cuenta que alguien dejó abierta
+  G.camposClave = actual => h`${actual ? h`<div class="campo ancho"><label for="k0">Clave actual</label><input id="k0" name="k0" type="password" autocomplete="current-password" required><small>${G.ses?.tipo === 'superadmin' ? h`Si no la recuerdas, mira «Si algo falla» en <code>LEEME.md</code>.` : 'Si no la recuerdas, pide una nueva a quien administra las cuentas.'}</small></div>` : ''}<div class="campo"><label for="k1">Clave nueva</label><input id="k1" name="k1" type="password" autocomplete="new-password" required minlength="8"><small>Al menos 8 caracteres, con letras y números.</small></div><div class="campo"><label for="k2">Repite la clave nueva</label><input id="k2" name="k2" type="password" autocomplete="new-password" required></div>`;
+  G.cambiarClave = async f => { const a = f.elements.k1.value, b = f.elements.k2.value, actual = f.elements.k0?.value; if (actual === '') throw new Error('Escribe tu clave actual.'); if (a !== b) throw new Error('Las dos claves no coinciden.');
+    if (actual) { const mal = await G.comprobarClave(actual); if (mal) throw new Error(/invalid login/i.test(mal.message) ? 'Tu clave actual no es correcta.' : /rate limit|too many/i.test(mal.message) ? 'Demasiados intentos. Espera unos minutos.' : G.mensaje(mal)); }
+    // El cambio cierra la sesión actual: se entra de nuevo con la clave recién creada. Lo que la página pida mientras tanto espera a que termine
+    let listo; G.cambiandoClave = new Promise(r => { listo = r; });
+    try { await G.invocar(CONFIG.funcion || 'gestor-usuarios', { accion: 'mi_clave', clave: a, ...(actual ? { actual } : {}) }, true);
+      const { error } = await G.sb.auth.signInWithPassword({ email: G.correo, password: a }); listo(!error); if (!error) return true; } finally { listo(false); G.cambiandoClave = null; }
+    await G.cerrarSesion(); entrada('Tu clave ya cambió. Entra de nuevo con la clave nueva.'); return false; };
   // Solo cierra la sesión de este equipo; las de otros equipos siguen abiertas
   G.cerrarSesion = async () => { G.saliendo = true; try { await G.sb.auth.signOut({ scope: 'local' }); } catch { /* */ } G.ses = null; G.correo = G.uid = ''; G.saliendo = false; };
   // Confirma la contraseña de la cuenta que está abierta con una conexión aparte, para no tocar la sesión en uso. Devuelve el error, o nada si es correcta
@@ -98,7 +103,7 @@
   // Mientras se abre la sesión, un cambio de dirección no hace nada: al terminar se va a la que haya. Si no, saldría la entrada encima con la sesión abierta
   let abriendo = true; async function abrir() { abriendo = true; try { await abrirSesion(); } finally { abriendo = false; } }
   async function abrirSesion() {
-    let ses; try { ses = await G.rpc('mi_sesion'); } catch (e) { return e.red ? sinRed(e) : entrada(e.message); }
+    let ses; try { ses = await G.rpc('mi_sesion'); } catch (e) { if (e.red) return sinRed(e); if (e.codigo === 'PT401') await G.cerrarSesion(); return entrada(e.message); }
     if (ses.error) { await G.cerrarSesion(); return entrada(ses.error); }
     const yo = (await G.sb.auth.getSession()).data.session?.user; G.correo = yo?.email || G.correo; G.uid = yo?.id || G.uid; G.ses = ses; if (ses.debe_cambiar_clave) return primeraClave(ses);
     if (ses.tipo === 'superadmin') { vestir(null); return G.plataforma(app); }
@@ -113,7 +118,7 @@
   G.recargarSesion = async () => { const c = G.ciclo?.id; G.ses = await G.rpc('mi_sesion'); G.ciclo = G.ses.ciclos.find(x => x.id === c) || G.ses.ciclos.find(x => x.estado === 'activo') || G.ses.ciclos[0] || null; G.olvidar(); vestir(G.ses.institucion); armazon(); };
   G.cambiarCiclo = (id, destino) => { G.elegirCiclo(id); armazon(); if (destino && location.hash !== '#/' + destino) G.ir(destino); else ruta(); };
   G.soloLectura = () => G.ciclo?.estado === 'cerrado';
-  G.salir = async () => { if (G.alSalir) { try { G.alSalir(); } catch { /* */ } G.alSalir = null; } await G.cerrarSesion(); history.replaceState(null, '', location.pathname + location.search); entrada(); };
+  G.salir = async () => { let guarda; if (G.alSalir) { try { guarda = G.alSalir(); } catch { /* */ } G.alSalir = null; } await G.terminar(guarda); await G.cerrarSesion(); history.replaceState(null, '', location.pathname + location.search); entrada(); };
 
   // Las pantallas ocultas (perfil, pasar de ciclo) también van en el menú, pero solo se ven al buscar
   const opciones = () => Object.entries(G.vistas).filter(([, v]) => disponible(v));

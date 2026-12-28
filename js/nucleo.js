@@ -1,5 +1,10 @@
 /* Base de la aplicación: conexión, plantillas seguras, avisos, ventanas, tablas, impresión y Excel. */
 (function () {
+  // Dentro de otra página no se abre: así nadie puede taparlo con la suya para que alguien toque aquí sin darse cuenta
+  if (window.top !== window.self && !/^(localhost|127\.|10\.|192\.168\.)/.test(location.hostname)) {
+    document.body.innerHTML = '<div class="entrada"><div class="entrada-caja"><h1>Ábrelo en su propia ventana</h1><p class="lugar">Por seguridad, este sistema no funciona dentro de otra página.</p><a class="b b-1" style="width:100%;text-decoration:none" target="_blank" rel="noopener">Abrir</a></div></div>';
+    document.querySelector('a.b').href = location.href; window.stop(); throw new Error('Abierto dentro de otra página.');
+  }
   const G = (window.G = window.G || {});
   const cfg = window.CONFIG || {};
   G.cfg = cfg;
@@ -36,27 +41,31 @@
   ];
   G.mensaje = e => { const m = (e && e.message) || String(e); const t = TRADUCIR.find(([r]) => r.test(m)); if (t) return typeof t[1] === 'function' ? (G.tecnico() || console.warn(m), t[1]()) : t[1];
     if (G.tecnico() || !INTERNO.test(m)) return m; console.warn(m); return `No se pudo completar. Inténtalo de nuevo y, si sigue igual, avisa ${avisa()}.`; };
-  const fallar = e => { const x = new Error(G.mensaje(e)); x.codigo = e.code; x.red = /Failed to fetch|NetworkError|Load failed|fetch failed/i.test(e.message || ''); return x; };
+  const fallar = e => { const x = new Error(G.mensaje(e)); x.codigo = e.code; x.sesion = /^(PGRST30[1-3]|PT401)$/.test(e.code || ''); x.red = /Failed to fetch|NetworkError|Load failed|fetch failed/i.test(e.message || ''); return x; };
   // ---------- Sesión ----------
   // Cambiar una clave cierra todas las sesiones de esa cuenta. Si la de esta página se cerró, se pide la contraseña
   // aquí mismo y la operación que estaba en curso se repite: no se pierde lo que la persona estaba haciendo.
-  const cerrada = async e => /^PGRST30[1-3]$/.test(e.code) || /JWT expired|invalid JWT|JWSError|JWSInvalid/i.test(e.message || '') || (e.code === '42501' && /permission denied/i.test(e.message || '') && !(await G.sb.auth.getSession()).data.session);
+  const cerrada = async e => /^(PGRST30[1-3]|PT401)$/.test(e.code) || /JWT expired|invalid JWT|JWSError|JWSInvalid/i.test(e.message || '') || (e.code === '42501' && /permission denied/i.test(e.message || '') && !(await G.sb.auth.getSession()).data.session);
   let volviendo = null; G.saliendo = false;
   G.reentrar = () => volviendo = volviendo || (async () => {
+    if (G.cambiandoClave && await G.cambiandoClave) return true; // la cerró su propio cambio de clave, que ya entró de nuevo
     const { data, error } = await G.sb.auth.refreshSession().catch(e => ({ data: {}, error: e })); if (data?.session) return true; if (error && /fetch|network|load failed/i.test(error.message || '')) return false;
     if (!G.ses || !G.correo || G.saliendo) return false;
     return new Promise(ok => { let listo = false; const v = G.ventana({ titulo: 'Tu sesión se cerró', ancho: 'chica', cuerpo: h`<p>Suele pasar cuando se cambia la clave en otro equipo. Escribe tu contraseña y sigues donde estabas.</p><div class="campos" style="margin-top:12px">${G.campo({ n: 'clave', t: `Contraseña de ${G.ses.nombre}`, tipo: 'password', req: true, ancho: 'ancho', autocomplete: 'current-password' })}</div><p class="error" role="alert" hidden></p>`,
       botones: h`<button type="button" class="b" data-a="salir">Salir</button><button type="button" class="b b-1" data-a="seguir">Continuar</button>`, alAbrir: x => x.form.elements.clave.focus(), alCerrar: () => ok(listo),
       acciones: { salir: () => { v.cerrar(); return G.salir(); }, seguir: async () => { const c = G.$('.error', v.el), clave = v.form.elements.clave.value; if (!clave) return; const { error: mal } = await G.sb.auth.signInWithPassword({ email: G.correo, password: clave }); if (mal) { c.textContent = /invalid login/i.test(mal.message) ? 'Contraseña incorrecta.' : G.mensaje(mal); c.hidden = false; return; } const { data: s } = await G.sb.rpc('mi_sesion'); if (s?.error || s?.debe_cambiar_clave) return location.reload(); listo = true; v.cerrar(); } } }); });
   })().finally(() => { volviendo = null; });
-  const pedir = async hacer => { let r = await hacer(); if (r.error && G.ses && await cerrada(r.error) && await G.reentrar()) r = await hacer(); if (r.error) throw fallar(r.error); return r.data; };
+  const enCurso = new Set(), anotar = p => { const fin = () => enCurso.delete(p); enCurso.add(p); p.then(fin, fin); return p; }; // lo que ya se envió a la base y todavía no contesta
+  const pedir = hacer => anotar((async () => { let r = await hacer(); if (r.error && G.ses && await cerrada(r.error) && await G.reentrar()) r = await hacer(); if (r.error) throw fallar(r.error); return r.data; })());
+  // Al cerrar la sesión la base deja de aceptar lo suyo en ese momento: antes se espera lo que falte por guardar, unos segundos como máximo
+  G.terminar = async (tambien, tope = 5000) => { const fin = Date.now() + tope; let p = [tambien]; do { await Promise.race([Promise.allSettled([...p, ...enCurso]), new Promise(r => setTimeout(r, Math.max(0, fin - Date.now())))]); p = []; } while (enCurso.size && Date.now() < fin); };
   G.rpc = (f, a) => pedir(() => G.sb.rpc(f, a || {}));
   G.q = consulta => pedir(() => consulta); // la consulta se puede volver a enviar: cada espera hace una petición nueva
   // Trae todas las filas aunque pasen de 1000 (límite de Supabase por consulta)
   G.todo = async armar => { const r = []; for (let i = 0; ; i += 1000) { const p = await G.q(armar().range(i, i + 999)); r.push(...p); if (p.length < 1000) return r; } };
   G.cuentas = cuerpo => G.invocar(CONFIG.funcion || 'gestor-usuarios', cuerpo);
   G.invocar = async (cual, cuerpo, repetida) => {
-    const { data, error } = await G.sb.functions.invoke(cual, { body: cuerpo });
+    const { data, error } = await anotar(G.sb.functions.invoke(cual, { body: cuerpo }));
     if (error?.context?.status === 401 && !repetida && G.ses && await G.reentrar()) return G.invocar(cual, cuerpo, true);
     if (error) {
       let m = null; try { m = (await error.context.json()).error; } catch { /* */ }
@@ -298,7 +307,7 @@
     faltas: () => guardado('faltas', async () => { const l = await G.q(G.sb.from('faltas').select().order('descripcion')); return l.sort((a, b) => G.GRAVEDAD.indexOf(a.gravedad) - G.GRAVEDAD.indexOf(b.gravedad)); }), roles: () => guardado('roles', () => G.q(G.sb.from('roles').select().order('id'))),
   };
   // Versión que necesita esta página y la que tiene la base (0 si es anterior a que existiera el número)
-  G.VERSION_BASE = 17; let version; G.versionBase = async () => { if (!version) try { version = await G.rpc('version_base'); } catch (e) { if (e.codigo !== 'PGRST202') return G.VERSION_BASE; version = 1; } return version; };
+  G.VERSION_BASE = 18; let version; G.versionBase = async () => { if (!version) try { version = await G.rpc('version_base'); } catch (e) { if (e.codigo !== 'PGRST202') return G.VERSION_BASE; version = 1; } return version; };
   // Si dos grados tienen el mismo número, primero el que continúa una carrera y después el que la empieza
   G.ordenarGrados = (l, niveles) => { const n = new Map(niveles.map((x, k) => [x.id, k])), sigue = new Set(l.map(g => g.siguiente_id)); return l.sort((a, b) => n.get(a.nivel_id) - n.get(b.nivel_id) || a.orden - b.orden || sigue.has(b.id) - sigue.has(a.id) || texto(a.nombre, b.nombre)); };
   G.trabajo = l => l.filter(p => !/^inicio\.|^horarios\.avisos$/.test(p)); // permisos que abren algo: los del panel y los avisos solo muestran
