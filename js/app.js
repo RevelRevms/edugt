@@ -95,7 +95,9 @@
   };
   // Vuelve a dibujar esa vista previa y resalta lo que acaba de aparecer
   G.pintarVistaMenu = (caja, ...a) => { const antes = new Set($$('[data-p]', caja).map(x => x.dataset.p)), estaba = caja.childElementCount > 0; G.pintar(caja, G.vistaMenu(...a)); if (estaba) $$('[data-p]', caja).forEach(x => x.classList.toggle('nueva', !antes.has(x.dataset.p))); };
-  async function abrir() {
+  // Mientras se abre la sesión, un cambio de dirección no hace nada: al terminar se va a la que haya. Si no, saldría la entrada encima con la sesión abierta
+  let abriendo = true; async function abrir() { abriendo = true; try { await abrirSesion(); } finally { abriendo = false; } }
+  async function abrirSesion() {
     let ses; try { ses = await G.rpc('mi_sesion'); } catch (e) { return e.red ? sinRed(e) : entrada(e.message); }
     if (ses.error) { await G.cerrarSesion(); return entrada(ses.error); }
     const yo = (await G.sb.auth.getSession()).data.session?.user; G.correo = yo?.email || G.correo; G.uid = yo?.id || G.uid; G.ses = ses; if (ses.debe_cambiar_clave) return primeraClave(ses);
@@ -198,7 +200,7 @@
     if (v.ciclo && !G.ciclo) { G.pintar(l, h`<div class="hoja-t">${G.vacio('ciclo', 'Primero crea un ciclo escolar', 'Los salones, estudiantes y notas se organizan por ciclo.', G.puede('ciclos.gestionar') ? h`<a class="b b-1" href="#/ciclos">Ir a Ciclos escolares</a>` : '')}</div>`); return; }
     G.cargando(l); const salones = G.ciclo ? G.cat.secciones().catch(() => {}) : null; try { if (k !== 'inicio') await salones; await v.montar(l, Object.fromEntries(new URLSearchParams(q || ''))); if (mio !== turno) return; scrollTo(0, 0); main.focus({ preventScroll: true }); } catch (e) { console.error(e); if (mio === turno) { G.pintar(l, h`<div class="hoja-t">${G.vacio('alerta', 'No se pudo abrir esta pantalla', G.mensaje(e), h`<button type="button" class="b" data-a="otra">Reintentar</button>`)}</div>`); l._acciones = { otra: ruta }; } }
   }
-  G.refrescar = ruta; G.ir = r => { location.hash = '#/' + r; }; addEventListener('hashchange', () => { if (G.ses) ruta(); else if (G.configurado) entrada(); });
+  G.refrescar = ruta; G.ir = r => { location.hash = '#/' + r; }; addEventListener('hashchange', () => { if (G.ses) ruta(); else if (G.configurado && !abriendo) entrada(); });
   addEventListener('beforeunload', e => { if (G.cambios) e.preventDefault(); });
 
   // Cierre por inactividad en equipos compartidos (45 minutos)
@@ -210,6 +212,6 @@
     if (!G.configurado) return entrada();
     // Si la sesión se pierde con la página abierta se pide la contraseña; si en otra pestaña entró otra persona, se recarga con ella
     G.sb.auth.onAuthStateChange((que, s) => { if (que === 'SIGNED_OUT' && G.ses && !G.saliendo) setTimeout(() => G.ses && G.reentrar(), 0); else if (s?.user && G.ses && G.uid && s.user.id !== G.uid) location.reload(); });
-    const { data } = await G.sb.auth.getSession(); if (data.session) await abrir(); else await entrada();
+    const { data } = await G.sb.auth.getSession(); if (data.session) return abrir(); abriendo = false; await entrada();
   })();
 })();
