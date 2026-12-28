@@ -117,16 +117,60 @@
   // ---------- Aulas especiales ----------
   // Un laboratorio o un taller: lo usa un solo grupo a la vez. D.aulas son sus nombres y cada curso dice en cuál se da (a, o -1 si es en su salón);
   // D.lugares, a qué horas se puede usar cada una: { nombre: { d } }. La que llega sin eso entra con todas sus horas abiertas
-  O.conAulas = D => { const NP = D.casillas.length, L = D.lugares || {}; D.lugares = Object.fromEntries(D.aulas.map(n => [n, L[n]?.d?.length === ND && L[n].d.every(x => x.length === NP) ? L[n] : { d: Array(ND).fill('4'.repeat(NP)) }])); return D; };
+  O.conAulas = D => { const NP = D.casillas.length, L = D.lugares || {}; D.lugares = Object.fromEntries(D.aulas.map(n => [n, L[n]?.d?.length === ND && L[n].d.every(x => x.length === NP) ? L[n] : { ...L[n], d: Array(ND).fill('4'.repeat(NP)) }])); return D; };
   O.aula = (D, n) => D.aulas.findIndex(x => G.plano(x) === G.plano(n)); // es la misma aunque se escriba sin tildes
-  O.ponAula = (D, n) => { const a = n ? O.aula(D, n) : -1; return a >= 0 || !n ? a : D.aulas.push(n) - 1; };
+  O.ponAula = (D, n) => { let a = n ? O.aula(D, n) : -1; if (n && a < 0) a = D.aulas.findIndex(x => esa(D, x, n)); return a >= 0 || !n ? a : D.aulas.push(n) - 1; };
+  // La que se escribe aquí, si todavía no hay una con ese nombre, es nueva
+  O.agregaAula = (D, n) => { const a = O.aula(D, n); if (a >= 0 || !n) return n ? a : -1; D.aulas.push(n); O.conAulas(D); D.lugares[n].nueva = 1; return D.aulas.length - 1; };
+  // ¿Es el aula que en la lista del establecimiento se llama n? Aquí pudo cambiar de nombre, o unirse a otra, y todavía no guardarse
+  const esa = (D, a, n) => { const y = D.lugares?.[a], k = G.plano(n); return !!y && (G.plano(y.de) === k || (y.une || []).some(z => G.plano(z[1]) === k)); };
   // Al cambiar de aula, las fichas que ahí ya no caben pasan a la bandeja: quien ya la usaba se queda. Devuelve cuántas
   O.cambiaAula = (D, g, a) => { const x = D.cursos[g]; if ((x.a ?? -1) === a) return 0; x.a = a; return a < 0 ? 0 : O.revisaLugar(D, g, [], [], a); };
   // Quita un aula. Sus cursos pasan a otra (a) o, si no se dice, a su salón
   O.quitaAula = (D, q, a = -1) => { let n = 0; D.cursos.forEach((x, g) => { if (x.a === q) n += O.cambiaAula(D, g, a); }); D.cursos.forEach(x => { if (x.a > q) x.a--; }); if (D.lugares) delete D.lugares[D.aulas[q]]; D.aulas.splice(q, 1); return n; };
 
+  // Dos que son la misma: los cursos de q pasan a p, con las horas de p. Devuelve cuántas fichas pasaron a la bandeja
+  O.uneAulas = (D, q, p) => { const m = D.aulas[p], y = D.lugares[D.aulas[q]], z = D.lugares[m], une = [...(z.une || []), ...(y !== z ? y.une || [] : []), ...(y.id && y.id !== z.id ? [[y.id, y.de]] : [])], n = O.quitaAula(D, q, p); D.lugares[m] = une.length ? { ...z, une } : z; return n; };
+
+  // La lista de aulas es una sola para todo el establecimiento: la de la pantalla Cursos y la de todos los borradores. En D.lugares cada una lleva su número en ella (id) y
+  // cómo se llamaba ahí la última vez (de). Lo que se cambia en un borrador pasa a la lista al guardarlo; mientras tanto, D.fuera son las que se eliminaron aquí y
+  // une, dentro de la que se queda, las que se le unieron: [[id, nombre]]. nueva: se agregó aquí. Sus horas van con la hora del reloj, porque cada borrador tiene sus propios
+  // periodos: [{ d, i, f, v }]
+  const cruza = (h, c) => aMin(h.i) < aMin(c.f) && aMin(c.i) < aMin(h.f), horasDe = (D, n) => D.lugares[n].d.flatMap((x, d) => D.casillas.flatMap((c, p) => (x[p] === '4' ? [] : [{ d, i: hora(c.i), f: hora(c.f), v: +x[p] }])));
+  const conHoras = (D, horas) => Array.from({ length: ND }, (_, d) => D.casillas.map(c => String(Math.min(4, ...horas.filter(h => h.d === d && cruza(h, c)).map(h => h.v)))).join(''));
+  // Pone al día las aulas de un borrador: entran las que no tenía, cambian de nombre las que allá lo cambiaron y salen las que se eliminaron y aquí nadie usa. suHora: toma
+  // también las horas de la lista, cuando el origen del borrador no las dice. Devuelve cuántas fichas pasaron a la bandeja, porque dos que eran la misma tenían clase a la vez
+  O.conLista = (D, lista, suHora) => { const k = G.plano, nuevas = new Set(D.aulas.filter(a => suHora || !D.lugares?.[a])); O.conAulas(D); if (!lista) return 0;
+    const por = new Map(lista.map(x => [x.id, x])), viva = lista.filter(x => x.activa), llama = new Map(), foto = new Map(), tomo = new Set(), ya = new Set(D.aulas.map(a => D.lugares[a].id)); let n = 0;
+    // se reconoce por su número, aunque allá se haya unido a otra; en un borrador de antes de tenerlo, por su nombre. Una que se acaba de agregar aquí puede llamarse como se llamó otra
+    const es = id => id && (por.get(id) || lista.find(z => z.unidas.includes(id))), seLlama = a => lista.find(z => k(z.nombre) === k(a) && !ya.has(z.id)), seLlamo = a => [...viva, ...lista].find(z => z.antes.includes(k(a)));
+    // el nombre que se le puso aquí ya lo tomó otra allá: se queda con el suyo, porque dos con el mismo nombre serían una
+    const salen = new Set([...(D.fuera || []), ...D.aulas.flatMap(a => (D.lugares[a].une || []).map(z => z[0]))]), sabia = new Map(D.aulas.map(a => [D.lugares[a].id, [a, D.lugares[a].de]])), tomado = (a, x) => viva.some(z => { const [b, de] = sabia.get(z.id) || []; return z.id !== x.id && k(z.nombre) === k(a) && !salen.has(z.id) && !(de === z.nombre && k(b) !== k(de)); });
+    [...D.aulas].forEach(a => { const y = D.lugares[a], q = D.aulas.indexOf(a), x = es(y.id) || seLlama(a) || seLlama(y.de) || (y.nueva ? undefined : seLlamo(y.de || a));
+      if (!x || (y.nueva && !x.activa)) { delete y.id; delete y.de; return; } // una nueva que se llama como una que se eliminó: al guardarse vuelve
+      delete y.nueva; if (!x.activa && !D.cursos.some(c => c.a === q)) { O.quitaAula(D, q); return; } if ((y.de || a) !== x.nombre) foto.set(k(y.de || a), x.nombre);
+      if (y.de !== x.nombre || tomado(a, x)) llama.set(a, x.nombre); if (nuevas.has(a)) { y.d = conHoras(D, x.horas); tomo.add(x.id); } Object.assign(y, { id: x.id, de: x.nombre }); }); // si allá no cambió, vale el nombre que tenga aquí
+    const L = D.aulas.map(a => [llama.get(a) || a, D.lugares[a]]); D.aulas = L.map(x => x[0]); D.lugares = Object.fromEntries([...L].reverse().sort((p, q) => !!p[1].id - !!q[1].id));
+    for (let q = D.aulas.length; q--;) { const a = D.aulas[q], p = D.aulas.findIndex((b, z) => z < q && (k(b) === k(a) || (D.lugares[a].id && D.lugares[a].id === D.lugares[b].id))); if (p >= 0) n += O.uneAulas(D, q, p); }
+    // lo que falta pasar a la lista: sin lo que ya pasó
+    D.aulas.forEach(a => { const y = D.lugares[a]; if (y.une) y.une = y.une.filter(z => por.has(z[0]) && z[0] !== y.id); if (!y.une?.length) delete y.une; }); if (D.fuera) D.fuera = D.fuera.filter(id => por.get(id)?.activa && !D.aulas.some(a => D.lugares[a].id === id)); if (!D.fuera?.length) delete D.fuera;
+    const van = new Set([...(D.fuera || []), ...D.aulas.flatMap(a => (D.lugares[a].une || []).map(z => z[0]))]); viva.filter(x => !van.has(x.id) && !D.aulas.some(a => D.lugares[a].id === x.id || k(a) === k(x.nombre))).forEach(x => { D.aulas.push(x.nombre); D.lugares[x.nombre] = { d: conHoras(D, x.horas), id: x.id, de: x.nombre }; });
+    // en lo que ya se sabía de Cursos también cambian de nombre: así no parece que allá se haya cambiado el aula de cada curso
+    if (foto.size) D.cur?.c.forEach(f => { if (Array.isArray(f[4]) && f[4].some(y => y.a && foto.has(k(y.a)))) f[4] = f[4].map(y => (y.a && foto.has(k(y.a)) ? { ...y, a: foto.get(k(y.a)) } : y)); });
+    if (tomo.size) abrirUsadas(D, y => tomo.has(y.id)); return n; };
+  // Lo que cambió en las aulas de un borrador desde que se guardó, para pasarlo a la lista: { pon: [{ id, nombre, horas }], quita: [id] }, o null si no hay nada. antes: cómo
+  // se guardó. Un borrador que se está creando no lo trae: sus horas pueden ser de otro ciclo y no cambian las de la lista
+  O.paraLista = (D, lista, antes) => { if (!lista) return null; const por = new Map(lista.map(x => [x.id, x])), pon = [];
+    D.aulas.forEach(a => { const y = D.lugares[a], x = por.get(y.id), h = horasDe(D, a), sus = Object.keys(antes?.lugares || {}), b = sus.find(z => y.id && antes.lugares[z].id === y.id) ?? sus.find(z => G.plano(z) === G.plano(a)); // en uno de antes de tener horas no está
+      const van = !x?.activa || (!!antes && JSON.stringify(h) !== JSON.stringify(b !== undefined ? horasDe(antes, b) : horasDe({ casillas: D.casillas, lugares: { x: { d: conHoras(D, x.horas) } } }, 'x'))), fuera = (x?.horas || []).filter(z => !D.casillas.some(c => cruza(z, c))); // las de otras horas del día se quedan
+      if (van || x.nombre !== a) pon.push({ ...(x ? { id: x.id } : {}), ...(x?.nombre === a ? {} : { nombre: a }), ...(van ? { horas: [...fuera, ...h] } : {}) }); (y.une || []).filter(z => por.has(z[0])).forEach(z => pon.push({ id: z[0], nombre: a })); });
+    const quita = D.fuera || []; return pon.length || quita.length ? { pon, quita } : null; };
+  // Lo que ya se había leído de Cursos y del horario en uso, con los nombres que las aulas tienen ahora (l0: la lista de antes, l1: la de ahora)
+  O.nombraAulas = (cursos, l0, l1) => { const k = G.plano, m = new Map(l0.map(x => [k(x.nombre), (l1.find(z => z.id === x.id || z.unidas.includes(x.id)) || x).nombre])), con = l => l.map(y => (y.a && m.has(k(y.a)) ? { ...y, a: m.get(k(y.a)) } : y)); if (l0.every(x => m.get(k(x.nombre)) === x.nombre)) return;
+    cursos.forEach(c => { if (c.sesiones) c.sesiones = con(c.sesiones); }); (cursos.H || []).forEach(x => { x.datos = { ...x.datos, lecciones: con(x.datos.lecciones), ...(x.datos.carga ? { carga: con(x.datos.carga) } : {}) }; }); };
+
   // ---------- Borrador ----------
-  const abrirUsadas = D => { const NP = D.casillas.length; let n = 0; D.fichas.forEach(f => { if (f.k < 0) return; const c = D.cursos[f.g], y = f.k / NP | 0; for (let p = f.k % NP, z = p + f.dur; p < z; p++) for (const x of [...c.t.map(k => D.docentes[k]), ...c.c.map(k => D.salones[k]), D.lugares?.[D.aulas[c.a]], c]) if (x?.d?.[y][p] === '0') { x.d = [...x.d]; x.d[y] = x.d[y].slice(0, p) + '4' + x.d[y].slice(p + 1); n++; } }); return n; };
+  const abrirUsadas = (D, soloAulas) => { const NP = D.casillas.length; let n = 0; D.fichas.forEach(f => { if (f.k < 0) return; const c = D.cursos[f.g], y = f.k / NP | 0; for (let p = f.k % NP, z = p + f.dur; p < z; p++) for (const x of [D.lugares?.[D.aulas[c.a]], ...(soloAulas ? [] : [...c.t.map(k => D.docentes[k]), ...c.c.map(k => D.salones[k]), c])]) if (x?.d?.[y][p] === '0' && (!soloAulas || soloAulas(x))) { x.d = [...x.d]; x.d[y] = x.d[y].slice(0, p) + '4' + x.d[y].slice(p + 1); n++; } }); return n; };
   O.vacio = () => ({ v: 1, jornadas: [], casillas: [], docentes: {}, salones: {}, aulas: [], lugares: {}, cursos: [], fichas: [], reglas: {}, tiempo: 15 });
   O.armar = (F, mapa) => {
     const D = O.vacio(), kD = n => (mapa.docentes[n] ? String(mapa.docentes[n]) : 'x:' + n), kS = n => (mapa.salones[n] ? String(mapa.salones[n]) : 'x:' + n), NP = F.casillas.length, lleno = v => Array(ND).fill(String(v).repeat(NP));
@@ -157,7 +201,7 @@
   O.heredar = (D, B) => {
     const en = new Map(B.casillas.map((c, p) => [reloj(c), p])), va = D.casillas.map(c => en.get(reloj(c))), trae = (mio, suyo) => mio.map((x, d) => [...x].map((v, p) => (va[p] === undefined ? v : suyo[d][va[p]])).join('')), todo = Array(ND).fill('4'.repeat(D.casillas.length));
     for (const cual of ['docentes', 'salones']) for (const k in D[cual]) if (B[cual][k]) D[cual][k] = { ...B[cual][k], d: trae(D[cual][k].d, B[cual][k].d) };
-    O.conAulas(B).aulas.forEach(n => { const m = D.aulas[O.ponAula(D, n)]; D.lugares[m] = { d: trae(D.lugares[m]?.d || todo, B.lugares[n].d) }; });
+    O.conAulas(B).aulas.forEach(n => { const m = D.aulas[O.ponAula(D, n)]; D.lugares[m] = { ...D.lugares[m], d: trae(D.lugares[m]?.d || todo, B.lugares[n].d) }; });
     D.jornadas = D.jornadas.map((x, j) => { const n = B.jornadas.map(() => 0); D.casillas.forEach((c, p) => { if (c.j === j && va[p] !== undefined) n[B.casillas[va[p]].j]++; }); const m = Math.max(0, ...n); return m ? { ...B.jornadas[n.indexOf(m)] } : x; }); D.casillas.forEach((c, p) => { if (va[p] !== undefined) c.n = B.casillas[va[p]].n; });
     D.reglas = { ...B.reglas }; if (B.tiempo) D.tiempo = B.tiempo; const suyo = new Map(B.cursos.map((x, g) => [quien(x, B.aulas), g])), fijas = new Set(lugares(B).filter((x, n) => x && B.fichas[n].f)), np = D.casillas.length, nb = B.casillas.length, aca = new Map(va.map((q, p) => [q, p]));
     D.cursos.forEach((x, g) => { const s = suyo.get(quien(x, D.aulas)); if (s === undefined) return; if (B.cursos[s].d) x.d = trae(todo, B.cursos[s].d);
@@ -195,7 +239,7 @@
   // ---------- Un borrador y la pantalla Cursos ----------
   // Empareja los cursos de un borrador con los del ciclo: pares [{ g: el del borrador, x: como está en Cursos }], faltan (en el borrador) y sobran (en Cursos no están).
   // Un curso puede tener dos partes con distinto docente: primero van las iguales, luego las del mismo docente, las de las mismas sesiones y el resto
-  const ord = l => [...l].sort((p, q) => q - p).join('+'), mismos = (a, b) => [...a].sort().join() === [...b].sort().join(), mismaAula = (D, y, x) => G.plano(D.aulas[y.a] ?? '') === G.plano(x.en); // en: el aula especial que tiene en Cursos
+  const ord = l => [...l].sort((p, q) => q - p).join('+'), mismos = (a, b) => [...a].sort().join() === [...b].sort().join(), mismaAula = (D, y, x) => G.plano(D.aulas[y.a] ?? '') === G.plano(x.en) || (y.a >= 0 && !!x.en && esa(D, D.aulas[y.a], x.en)); // en: el aula especial que tiene en Cursos
   O.comparar = (D, cursos) => { const T = O.deCursos(cursos, D.casillas, true).D; T.cursos.forEach(x => { x.en = T.aulas[x.a] || ''; }); const clave = x => JSON.stringify([G.plano(x.m), [...x.c].sort()]), mios = new Map(), pares = [];
     // lo que allá es una sola parte y aquí son varias del mismo docente, con las mismas sesiones entre todas, se compara parte por parte
     const en = l => { const m = new Map(); l.forEach(x => { if (x.s.length) m.set(clave(x), [...(m.get(clave(x)) || []), x]); }); return m; }, aqui = en(D.cursos), alla = en(T.cursos); let faltan = T.cursos.flatMap(x => { const l = (x.s.length && aqui.get(clave(x))) || []; return l.length > 1 && alla.get(clave(x)).length === 1 && l.every(y => mismos(y.t, l[0].t)) && ord(l.flatMap(y => y.s)) === ord(x.s) ? l.map(y => ({ ...x, s: [...y.s] })) : [x]; }); D.cursos.forEach((x, g) => { const k = clave(x); mios.set(k, [...(mios.get(k) || []), g]); });

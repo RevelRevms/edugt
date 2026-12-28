@@ -23,7 +23,7 @@ gestor-nube/
 │   ├── INSTALAR_TODO.sql   los cinco archivos 01 a 05 juntos
 │   ├── SUPERADMIN.sql      te hace superadministrador
 │   ├── FALTAS_MINEDUC.sql  29 tipos de falta según la normativa del Mineduc, para la institución que indiques
-│   ├── ACTUALIZAR_01.sql   solo si instalaste antes del 27/12/2026 (Plataforma te avisa si falta)
+│   ├── ACTUALIZAR_01.sql   solo si instalaste antes del 28/12/2026 (Plataforma te avisa si falta)
 │   └── functions/          gestor-usuarios (cuentas y claves) y gestor-avisos (avisos al teléfono)
 ├── herramientas/           servidor local: dev.mjs (npm run dev) y red.mjs (npm run movil)
 └── docs/DIAGNOSTICO.md     qué se encontró en el sistema anterior
@@ -113,7 +113,8 @@ Un bloque cerrado que nadie firmó no lo ofrece: hay que abrirlo. Abrir uno que 
 - **Varios docentes o salones juntos:** en *Cursos*, con el lápiz del curso o en *Asignar curso*. Una clase que reciben varios salones es la misma en todos: si la cambias en uno, cambia en los demás. Si unos periodos los da otro docente o van en otra aula, usa *Agregar otra parte*. Todos los docentes de un curso lo ven entre los suyos y pueden ingresar notas.
 - **Lo que cambias en Cursos pasa al horario en uso** (docente, nombre, aula especial o un curso que se elimina), y con él a Inicio y a los avisos. No es otra versión: conserva su número y al pie dice, por ejemplo, “con cambios del 25/12/2026”. Un curso nuevo queda sin hora hasta que lo coloques en el Generador.
 - **También llega a los borradores**, al abrirlos o al volver a esa ventana. Entra solo lo que ahí no se había tocado. Si también lo habías cambiado en el borrador, o si sacaría fichas de su lugar, lo pregunta arriba, en *Ver y elegir*.
-- **Lo que cambias en un borrador pasa a Cursos cuando lo publicas.** Si ahí le cambiaste el nombre a un curso, sigue siendo el mismo, con sus notas.
+- **Lo que cambias en un borrador pasa a Cursos cuando lo publicas.** Docente, periodos y sesiones, salones que lo reciben juntos, aula especial, nombre y cursos nuevos: una ventana muestra qué cambia y lo aplicas de una vez. Si ahí le cambiaste el nombre a un curso, sigue siendo el mismo, con sus notas. El tiempo adecuado y las reglas son solo del Generador.
+- **Las aulas especiales son una sola lista.** Las que agregas en *Cursos*, al editar un curso o en el botón *Aulas especiales*, aparecen en el Generador, las use o no algún curso. Y las que agregas, cambias de nombre, unes o eliminas en un borrador pasan a la lista al guardarlo, sin esperar a publicar. El nombre nuevo llega a los cursos que la usan, al horario en uso y a los demás borradores; un ciclo cerrado se queda como estaba. Un borrador que empieza desde cero o desde un XML trae cada aula con las horas que le marcaste la última vez.
 - **Si algo no coincide,** *Horarios* lo dice arriba. En *Ver* aparece qué es, y en los docentes eliges cuál vale. Ahí también avisa si un docente tiene dos clases a la misma hora o si dos grupos quedaron en la misma aula especial.
 - **Personal y Salones:** un docente recién agregado ya se puede elegir. Quien llega a un borrador trae todas sus horas abiertas, y un aviso te lleva a marcar cuáles puede. Un salón nuevo entra con el tiempo adecuado de otro de su grado. Si alguien deja de trabajar, se avisa mientras tenga cursos.
 
@@ -124,7 +125,7 @@ Se sube en *Institución → Horarios*, para usarlo como viene, o en *Generador 
 - **Seguir en el Generador:** *Modificar en el Generador*, en *Institución → Horarios* o en la página de una versión, abre un borrador con cada ficha en su lugar. También con una que está en revisión o que devolvieron: aparecen en la misma lista de *Institución*. Ahí funciona todo el Generador, igual que con un horario hecho desde cero. El que está en uso no cambia hasta que publicas el borrador.
 - **Nombres:** si un salón, un docente o un curso no se escribe igual en el sistema, *Relacionar nombres* pregunta a cuál corresponde, con el más parecido ya puesto. El curso toma el nombre que tiene en *Cursos*, así no se crea dos veces.
 - **Lo que no encaja aparece arriba del borrador**, con su botón para corregirlo. *Ver y elegir*: lo que no está igual en *Cursos* (docente, periodos, salones juntos, un curso que falta). *Relacionar*: nombres del archivo que no están en el sistema. *Agregarlo*: un salón tuyo que el archivo no trae.
-- **Aulas:** cada clase entra con el aula que tiene en aSc. Si pide una y ahí quedó sin ella, la recibe cuando a esa hora está libre; si ya la usa otro grupo, se queda en su salón y te dice cuál es. Con el `.roz` también entra a qué horas se puede usar cada una.
+- **Aulas:** cada clase entra con el aula que tiene en aSc. Si pide una y ahí quedó sin ella, la recibe cuando a esa hora está libre; si ya la usa otro grupo, se queda en su salón y te dice cuál es. Con el `.roz` también entra a qué horas se puede usar cada una. Si aquí ya le cambiaste el nombre a un aula, se reconoce por el de antes.
 - **Una sola jornada:** si el archivo no trae la otra, pregunta si la conservas o la quitas. También se puede tener un horario por jornada, cada uno con su nombre; *Cursos* junta lo de los dos.
 
 ### Generador de horarios
