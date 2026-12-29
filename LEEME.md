@@ -16,6 +16,7 @@ gestor-nube/
 ├── js/listas.js            listas largas que se despliegan y también se escriben para buscar
 ├── js/instalar.js, sw.js   instalar cada institución como app y recibir avisos
 ├── js/avisos.js            activar los avisos de cambio de clase
+├── js/sire.js              lee el PDF de alumnos inscritos del SIRE, en el mismo equipo
 ├── js/horario-origen.js    lee los archivos de aSc (.xml y .roz) o un horario ya cargado
 ├── js/motor-horario.js     acomoda las fichas del horario en segundo plano
 ├── js/paginas/             una por módulo
@@ -24,7 +25,7 @@ gestor-nube/
 │   ├── INSTALAR_TODO.sql   los cinco archivos 01 a 05 juntos
 │   ├── SUPERADMIN.sql      te hace superadministrador
 │   ├── FALTAS_MINEDUC.sql  29 tipos de falta según la normativa del Mineduc, para la institución que indiques
-│   ├── ACTUALIZAR_01.sql   solo si instalaste antes del 28/12/2026 (Plataforma te avisa si falta)
+│   ├── ACTUALIZAR_01.sql   solo si instalaste antes del 29/12/2026 (Plataforma te avisa si falta)
 │   └── functions/          gestor-usuarios (cuentas y claves) y gestor-avisos (avisos al teléfono)
 ├── herramientas/           servidor local: dev.mjs (npm run dev) y red.mjs (npm run movil)
 └── docs/DIAGNOSTICO.md     qué se encontró en el sistema anterior
@@ -171,6 +172,15 @@ La base lo comprueba en cada paso; no depende de lo que muestre la página.
 Cada hoja lleva el establecimiento, el maestro guía, la jornada, el ciclo escolar y los periodos a la semana. Al pie va siempre la versión, el visto bueno y la fecha y hora de impresión. Se puede pedir con espacio para firmas y sin fondos de color. Un borrador se imprime igual desde el *Generador*, con el sello “Borrador, sin publicar”.
 
 El trabajo pesado lo hace la computadora de quien lo usa, no la base. Lo puede usar quien tenga el permiso *Generador de horarios* en su rol.
+
+### Importar estudiantes
+
+En *Estudiantes → Importar* se sube el PDF **Listado de alumnos inscritos** del SIRE, o la plantilla de Excel. El PDF puede traer varios salones; se lee en el mismo equipo y no se envía a ningún lado: a la base solo van los datos de los estudiantes.
+
+- El sistema propone el salón de cada sección y muestra nuevos, cambios, errores y quiénes están en el sistema pero no en el PDF. No guarda nada hasta presionar *Importar*.
+- La llave es el código personal. Trae nombre, sexo, fecha de nacimiento y CUI (va en DPI). El listado no trae teléfonos, dirección ni encargados.
+- El PDF no dice de qué año es: antes de subirlo elige arriba el ciclo escolar que corresponde.
+- Si los estudiantes leídos no suman lo que dice el resumen de la sección, esa sección no se importa. El lector está en `js/sire.js` y usa `lib/pdf.min.js` (PDF.js, de Mozilla).
 
 ### Imprimir listas y boletas
 
