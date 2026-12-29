@@ -173,6 +173,10 @@ Cada hoja lleva el establecimiento, el maestro guía, la jornada, el ciclo escol
 
 El trabajo pesado lo hace la computadora de quien lo usa, no la base. Lo puede usar quien tenga el permiso *Generador de horarios* en su rol.
 
+### Ciclos cerrados
+
+Al cerrar un ciclo se guarda una foto de lo que después puede cambiar: nombres de docentes, estudiantes, grados, jornadas y faltas, y el nombre, logo, firmas, nota mínima y decimales del establecimiento. Sus boletas, cuadros, horarios y reportes salen siempre de esa foto. Quien aparece en un ciclo cerrado no se puede eliminar; se desactiva. Los datos de contacto de la ficha de una persona son siempre los actuales. Si reabres un ciclo anterior y lo vuelves a cerrar, conserva la foto que tenía.
+
 ### Importar estudiantes
 
 En *Estudiantes → Importar* se sube el PDF **Listado de alumnos inscritos** del SIRE, o la plantilla de Excel. El PDF puede traer varios salones; se lee en el mismo equipo y no se envía a ningún lado: a la base solo van los datos de los estudiantes.
