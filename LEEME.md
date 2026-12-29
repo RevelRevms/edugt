@@ -173,6 +173,17 @@ Cada hoja lleva el establecimiento, el maestro guía, la jornada, el ciclo escol
 
 El trabajo pesado lo hace la computadora de quien lo usa, no la base. Lo puede usar quien tenga el permiso *Generador de horarios* en su rol.
 
+### Notas por actividad
+
+Es opcional: la nota de cada bloque se puede seguir ingresando a mano, como siempre.
+
+1. **Comisión de evaluación** entra a *Notas → Actividades por bloque*, agrega las actividades de cada bloque (nombre, descripción, puntos y fecha) y las autoriza. Tienen que sumar 100. Hay una estructura general y, si hace falta, otras para ciertas jornadas, niveles, carreras, grados, salones o cursos; si a un curso le tocan varias, usa la más específica. Las carreras salen del nombre de los grados (*Cuarto Electrónica* y *Quinto Electrónica* son la carrera Electrónica). Se pueden copiar de otro bloque o del ciclo anterior.
+2. **Cada docente** ingresa sus notas en *Notas → Notas por actividad*, aunque el bloque todavía no se abra. Puede cambiar el nombre, la descripción y la fecha en su curso, no los puntos. Se imprime con su clave de actividades.
+3. **Con el bloque abierto**, *Enviar al bloque* pasa los totales a las notas del bloque, redondeados como lo pide el establecimiento. Antes muestra a quién le falta alguna actividad (cuenta como 0) y qué notas del bloque cambian.
+4. **Al cerrar el bloque** ya no se cambia nada. Si se reabre, se puede corregir y volver a enviar.
+
+Si la comisión modifica una estructura autorizada, los docentes esperan hasta que la autorice otra vez; sus notas se conservan. Los permisos son *Notas por actividad* y *Definir y autorizar las actividades de cada bloque*, en *Roles y permisos*.
+
 ### Ciclos cerrados
 
 Al cerrar un ciclo se guarda una foto de lo que después puede cambiar: nombres de docentes, estudiantes, grados, jornadas y faltas, y el nombre, logo, firmas, nota mínima y decimales del establecimiento. Sus boletas, cuadros, horarios y reportes salen siempre de esa foto. Quien aparece en un ciclo cerrado no se puede eliminar; se desactiva. Los datos de contacto de la ficha de una persona son siempre los actuales. Si reabres un ciclo anterior y lo vuelves a cerrar, conserva la foto que tenía.
