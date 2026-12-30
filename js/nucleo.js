@@ -82,7 +82,7 @@
   const pasar = v => v === null || v === undefined || v === false || v === true ? '' : v instanceof Html ? v.s : Array.isArray(v) ? v.map(pasar).join('') : esc(v);
   const h = (t, ...v) => new Html(t.reduce((a, x, i) => a + x + (i < v.length ? pasar(v[i]) : ''), ''));
   G.h = h; G.esc = esc; G.crudo = s => new Html(s);
-  G.pintar = (el, html) => { el.innerHTML = pasar(html); return el; };
+  G.pintar = (el, html) => { el.innerHTML = pasar(html); G.conFechas?.(el); return el; }; // las fechas, en js/fechas.js
   G.$ = (s, e) => (e || document).querySelector(s); G.$$ = (s, e) => [...(e || document).querySelectorAll(s)];
   G.i = (n, t) => h`<i class="i i-${n}" ${t ? h`title="${t}"` : h`aria-hidden="true"`}></i>`;
 
@@ -109,7 +109,7 @@
     if (b.hasAttribute('data-calma')) x = ayudaDe(b) || x; /* en lo que esperó pudo moverse dentro de la misma ficha */ const l = x.at(-1).split('\n'); burbuja.classList.toggle('datos', l.length > 1);
     G.pintar(burbuja, h`${x[1] ? h`<strong>${x[0]}</strong>` : ''}${l.length > 1 ? l.map(t => { const m = /^([^:.]{3,18}:) (.+)$/.exec(t); return h`<span>${m ? h`<em>${m[1]}</em> ${m[2]}` : t}</span>`; }) : l[0]}`); try { burbuja.showPopover(); } catch { /* */ } burbuja.classList.add('si'); const r = b.getBoundingClientRect(), w = burbuja.offsetWidth, a = burbuja.offsetHeight; burbuja.style.left = `${Math.max(8, Math.min(r.left + r.width / 2 - w / 2, innerWidth - w - 8))}px`; burbuja.style.top = `${r.bottom + 8 + a < innerHeight ? r.bottom + 8 : Math.max(8, r.top - a - 8)}px`; b.setAttribute('aria-describedby', 'burbuja'); }, ms); };
   document.addEventListener('pointerover', e => { if (dedo || e.pointerType === 'touch' || e.buttons) return; const b = e.target.closest?.(CON_AYUDA); if (b && b === sobre) return; const x = b && ayudaDe(b); if (!x) { cierraBurbuja(); callada = ''; } else if (x.join() === callada) cierraBurbuja(); else { callada = ''; abreBurbuja(b, x); } });
-  document.addEventListener('focusin', e => { const b = e.target.matches?.('[type=radio],[type=checkbox]') ? e.target.closest('label') : e.target; if (!b?.matches?.('button,a,label') || !e.target.matches(':focus-visible')) return; const x = ayudaDe(b); if (x) abreBurbuja(b, x); });
+  document.addEventListener('focusin', e => { const b = e.target.matches?.('[type=radio],[type=checkbox]') ? e.target.closest('label') : e.target; if (!b?.matches?.('button,a,label')) return; try { if (!e.target.matches(':focus-visible')) return; } catch { return; } /* antes de Chrome 86 */ const x = ayudaDe(b); if (x) abreBurbuja(b, x); });
   document.addEventListener('pointermove', e => { if (dedo && e.pointerType === 'mouse' && (e.movementX || e.movementY)) dedo = false; }, { passive: true });
   document.addEventListener('pointerdown', e => { dedo = e.pointerType === 'touch'; const b = e.target.closest?.(CON_AYUDA), x = b && ayudaDe(b); callada = x ? x.join() : ''; cierraBurbuja(); }, true); document.addEventListener('keydown', cierraBurbuja, true); document.addEventListener('focusout', cierraBurbuja); addEventListener('scroll', cierraBurbuja, { capture: true, passive: true }); addEventListener('blur', cierraBurbuja);
 

@@ -91,7 +91,7 @@
       ${f && G.modulo('kiosco') ? h`<div class="hoja-t angosta"><h2 style="margin-bottom:6px">PIN para el kiosco de ingreso</h2><p class="tenue" style="margin-bottom:10px">${G.ses.tiene_pin ? 'Ya tienes un PIN. Escribe uno nuevo para cambiarlo.' : 'Todavía no tienes PIN.'} De 4 a 6 números. No es tu clave del sistema.</p><form id="f3"><div class="campos">${G.campo({ n: 'pin', t: 'PIN nuevo', tipo: 'password', inputmode: 'numeric', pattern: '[0-9]{4,6}', maxlength: 6, req: true, autocomplete: 'off' })}</div><p style="margin-top:14px"><button type="button" class="b b-1" data-a="pin">Guardar PIN</button></p></form></div>` : ''}`);
     el.querySelectorAll('form').forEach(x => { x.onsubmit = e => e.preventDefault(); });
     el._acciones = {
-      datos: async () => { const d = G.leer($('#f1', el)); await G.rpc('guardar_mi_ficha', { p: d }); G.aviso('Tus datos se guardaron.'); },
+      datos: async () => { if (!G.validar($('#f1', el))) return; const d = G.leer($('#f1', el)); await G.rpc('guardar_mi_ficha', { p: d }); G.aviso('Tus datos se guardaron.'); },
       clave: async () => { const fr = $('#f2', el); if (!G.validar(fr)) return; if (!await G.cambiarClave(fr)) return; fr.reset(); G.aviso('Tu clave cambió.'); },
       pin: async () => { const fr = $('#f3', el); if (!G.validar(fr)) return; await G.rpc('guardar_pin', { p_personal: G.ses.personal_id, p_pin: G.leer(fr).pin }); fr.reset(); G.ses.tiene_pin = true; G.aviso('PIN guardado.'); },
     };
