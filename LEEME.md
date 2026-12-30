@@ -215,6 +215,7 @@ El `.gitignore` deja fuera respaldos, Excel y horarios si usas git. Si subes los
 
 - **Respaldo semanal:** en **Respaldo → Descargar**. El plan gratuito no guarda copias. El archivo tiene datos personales: fuera de GitHub.
 - **Pausa por inactividad:** el plan gratuito pausa el proyecto tras una semana sin uso, algo probable en vacaciones. Se reactiva desde el panel de Supabase, sin perder datos.
+- **Elegir cámara:** con más de dos cámaras sale una lista junto al botón de voltear, y se recuerda la elegida en ese equipo. Vale para toda pantalla que lee códigos QR (`G.lector` en `js/paginas/asistencia.js`).
 - **Probar en el celular:** `npm run movil` (o `npm run movil CODIGO` para abrir directo tu institución) muestra un QR que se escanea con el teléfono, conectado al mismo wifi. Usa https con un certificado de prueba, porque sin https el teléfono no permite la cámara; por eso avisa la primera vez. Al cerrarlo se corta el acceso. No hay que quitar nada antes de subir a GitHub: la carpeta `herramientas` no participa en el sitio publicado.
 - **Listas largas:** se abren como siempre y, si escribes, se filtran; no importan los acentos ni el orden de las palabras.
 - **Orden:** grados, niveles y jornadas se ordenan con las flechas en **Niveles, grados y jornadas**, y ese orden vale para todas las pantallas. Los estudiantes van por clave; quien no tiene clave sale después, en orden alfabético.
