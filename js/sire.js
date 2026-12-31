@@ -44,7 +44,7 @@
       for (const x of r.grupos) {
         x.cuadra = x.filas.every((f, k) => f.no === k + 1) && (x.total === null || x.total === x.filas.length);
         x.filas = x.filas.map(f => { const codigo = (f.codigo || '').replace(/\s/g, '').toUpperCase(), fn = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(f.nacimiento || ''), cui = /^cui$/i.test(f.tipo || '') ? (f.doc || '').replace(/\D/g, '') : '', rep = codigo && vistos.has(codigo); vistos.add(codigo);
-          return { no: f.no, codigo, nombre: f.apellidos && f.nombres ? nombre(`${f.apellidos} ${f.nombres}`) : '', sexo: /^[fm]/i.test(f.genero || '') ? f.genero[0].toUpperCase() : null, datos: { ...(cui ? { dpi: cui } : {}), ...(fn ? { fecha_nacimiento: `${fn[3]}-${fn[2].padStart(2, '0')}-${fn[1].padStart(2, '0')}` } : {}) }, error: rep ? 'Este código viene dos veces en el PDF' : '' }; });
+          return { no: f.no, codigo, nombre: f.apellidos && f.nombres ? nombre(`${f.apellidos} ${f.nombres}`) : '', apellidos: nombre(f.apellidos || ''), nombres: nombre(f.nombres || ''), sexo: /^[fm]/i.test(f.genero || '') ? f.genero[0].toUpperCase() : null, datos: { ...(cui ? { dpi: cui } : {}), ...(fn ? { fecha_nacimiento: `${fn[3]}-${fn[2].padStart(2, '0')}-${fn[1].padStart(2, '0')}` } : {}) }, error: rep ? 'Este código viene dos veces en el PDF' : '' }; });
       }
       return r;
     } finally { tarea.destroy(); }

@@ -82,7 +82,7 @@
     if (!error) await c.auth.signOut({ scope: 'local' }).catch(() => {}); return error;
   };
   function primeraClave(ses) {
-    G.pintar(app, h`<div class="entrada"><div class="entrada-caja"><h1>Crea tu clave</h1><p class="lugar">Hola, ${ses.nombre}. La clave que te dieron es temporal; escribe una que solo tú conozcas.</p><form id="f-clave" novalidate>${G.camposClave()}<p class="error" role="alert" hidden></p><button class="b b-1" type="submit">Guardar y entrar</button></form><div class="pie"><button type="button" class="enlace" data-a="salir">Salir</button></div></div></div>`);
+    G.pintar(app, h`<div class="entrada"><div class="entrada-caja"><h1>Crea tu clave</h1><p class="lugar">Hola, ${ses.nombres || ses.nombre}. La clave que te dieron es temporal; escribe una que solo tú conozcas.</p><form id="f-clave" novalidate>${G.camposClave()}<p class="error" role="alert" hidden></p><button class="b b-1" type="submit">Guardar y entrar</button></form><div class="pie"><button type="button" class="enlace" data-a="salir">Salir</button></div></div></div>`);
     app._acciones = { salir: () => G.salir() };
     $('#f-clave').onsubmit = ev => { ev.preventDefault(); const f = ev.target, c = $('.error', f); G.ocupar($('button[type=submit]', f), async () => { try { c.hidden = true; if (await G.cambiarClave(f)) await abrir(); } catch (e) { c.textContent = e.message; c.hidden = false; } }); };
   }

@@ -11,8 +11,9 @@
   G.vistosHorario = () => { const c = G.ses.institucion.config?.visto_horario; return Object.keys(VISTO).filter(k => !Array.isArray(c) || c.includes(k)); };
   G.nombresVistos = ks => unir(ks.map(k => VISTO[k]));
   G.claveVersion = (n, ciclo = G.ciclo?.nombre) => (n ? `${ciclo}-${String(n).padStart(2, '0')}` : '');
-  // El horario escribe "Ana López" y el sistema "Ana Lucía López Díaz": es ella y se deja el corto. Si ahora es otra persona, va el de hoy
-  G.nombreEnHorario = (escrito, hoy) => (!hoy || G.parecido(escrito, [{ id: 1, n: hoy }], x => x.n) ? escrito : hoy);
+  // El horario escribe "Ana López" y el sistema "Ana Lucía López Díaz": es ella y se deja el corto. Si ahora es otra persona, va el de hoy. También va el de hoy si el
+  // establecimiento eligió mostrar primero los apellidos: en el horario siempre están escritos por nombres
+  G.nombreEnHorario = (escrito, hoy) => (!hoy || !G.porApellidos('personal') && G.parecido(escrito, [{ id: 1, n: hoy }], x => x.n) ? escrito : hoy);
 
   // ---------- Dibujo de un horario ----------
   // «Programación II» o «Cuarto Secretariado A» no se parten antes de lo último
