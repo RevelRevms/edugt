@@ -324,6 +324,8 @@
   const claves = {}, claveDe = x => x.clave ?? claves[x.matricula_id] ?? 99999; // los registros sin clave (permisos, sanciones…) la toman de la lista del salón
   G.enSalon = (a, b) => claveDe(a) - claveDe(b) || (a.apellidos !== undefined && b.apellidos !== undefined ? texto(a.apellidos, b.apellidos) || texto(a.nombres, b.nombres) : texto(a.nombre, b.nombre));
   G.porLista = (a, b) => G.porSalon(a, b) || G.enSalon(a, b);
+  // Cursos: por salón, dentro del salón por su orden en la boleta y, si es el mismo, alfabético (la base pone al final los que empiezan con tilde)
+  G.enCurso = (a, b) => (a.orden ?? 0) - (b.orden ?? 0) || texto(a.nombre, b.nombre); G.porCurso = (a, b) => G.porSalon(a, b) || G.enCurso(a, b);
   G.GRAVEDAD = ['leve', 'grave', 'muy grave'];
   G.cat = {
     secciones: (c = G.ciclo?.id) => guardado('secciones' + c, async () => { if (!c) return []; const [l, gr] = await Promise.all([G.q(G.sb.from('v_secciones').select().eq('ciclo_id', c)), G.cat.grados()]), p = new Map(gr.map((g, k) => [g.id, k])); l.sort((a, b) => p.get(a.grado_id) - p.get(b.grado_id) || texto(a.letra, b.letra)); puestos[c] = Object.fromEntries(l.flatMap((s, k) => [[s.salon, k], [s.id, k]])); return l; }),
@@ -332,11 +334,11 @@
     // El personal con el nombre que tenía en el ciclo que se está viendo, si ya está cerrado
     personalCiclo: async (c = G.ciclo) => { const l = await G.cat.personal(); if (c?.estado !== 'cerrado' || !c.foto) return l; const f = await guardado('foto' + c.id, async () => (await G.q(G.sb.from('ciclos').select('p:foto->personal').eq('id', c.id)))[0]?.p || {}); return l.map(p => { const x = f[p.id]; return x ? conNombre({ ...p, ...(x.nombres === undefined ? { nombre: x.n } : { nombres: x.nombres, apellidos: x.apellidos }) }) : p; }).sort(porNombre); },
     alumnos: (c = G.ciclo?.id) => guardado('alumnos' + c, async () => { if (!c) return []; const [l, s] = await Promise.all([G.todo(() => G.sb.from('v_alumnos').select().eq('ciclo_id', c).order('matricula_id')), G.cat.secciones(c)]), p = new Map(s.map((x, k) => [x.id, k])); l.forEach(x => { claves[x.matricula_id] = x.clave; }); return l.sort((a, b) => p.get(a.seccion_id) - p.get(b.seccion_id) || G.enSalon(a, b)); }),
-    faltas: () => guardado('faltas', async () => { const l = await G.q(G.sb.from('faltas').select().order('descripcion')); return l.sort((a, b) => G.GRAVEDAD.indexOf(a.gravedad) - G.GRAVEDAD.indexOf(b.gravedad)); }), roles: () => guardado('roles', () => G.q(G.sb.from('roles').select().order('id'))),
-    aulas: () => guardado('aulas', () => G.q(G.sb.from('aulas').select('id,nombre,antes,unidas,horas,activa').order('nombre')).catch(e => { if (/^(PGRST205|42P01)$/.test(e.codigo)) return null; throw e; })), // especiales. Nulo: la base todavía no tiene la lista (es del 28 de diciembre de 2026)
+    faltas: () => guardado('faltas', async () => { const l = await G.q(G.sb.from('faltas').select().order('descripcion')); return l.sort((a, b) => G.GRAVEDAD.indexOf(a.gravedad) - G.GRAVEDAD.indexOf(b.gravedad) || texto(a.descripcion, b.descripcion)); }), roles: () => guardado('roles', () => G.q(G.sb.from('roles').select().order('id'))),
+    aulas: () => guardado('aulas', () => G.q(G.sb.from('aulas').select('id,nombre,antes,unidas,horas,activa').order('nombre')).then(l => l.sort(porNombre)).catch(e => { if (/^(PGRST205|42P01)$/.test(e.codigo)) return null; throw e; })), // especiales. Nulo: la base todavía no tiene la lista (es del 28 de diciembre de 2026)
   };
   // Versión que necesita esta página y la que tiene la base (0 si es anterior a que existiera el número)
-  G.VERSION_BASE = 24; let version; G.versionBase = async () => { if (!version) try { version = await G.rpc('version_base'); } catch (e) { if (e.codigo !== 'PGRST202') return G.VERSION_BASE; version = 1; } return version; };
+  G.VERSION_BASE = 25; let version; G.versionBase = async () => { if (!version) try { version = await G.rpc('version_base'); } catch (e) { if (e.codigo !== 'PGRST202') return G.VERSION_BASE; version = 1; } return version; };
   // Si dos grados tienen el mismo número, primero el que continúa una carrera y después el que la empieza
   G.ordenarGrados = (l, niveles) => { const n = new Map(niveles.map((x, k) => [x.id, k])), sigue = new Set(l.map(g => g.siguiente_id)); return l.sort((a, b) => n.get(a.nivel_id) - n.get(b.nivel_id) || a.orden - b.orden || sigue.has(b.id) - sigue.has(a.id) || texto(a.nombre, b.nombre)); };
   G.trabajo = l => l.filter(p => !/^inicio\.|^horarios\.avisos$/.test(p)); // permisos que abren algo: los del panel y los avisos solo muestran

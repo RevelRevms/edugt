@@ -2,7 +2,7 @@
 (function () {
   const { h, $, $$, i } = G;
   const app = $('#app');
-  const GRUPOS = ['', 'Estudiantes', 'Notas', 'Asistencia', 'Disciplina', 'Méritos', 'Personal', 'Organización', 'Administración'];
+  const GRUPOS = ['', 'Estudiantes', 'Notas', 'Laboratorios', 'Asistencia', 'Disciplina', 'Méritos', 'Personal', 'Organización', 'Administración'];
   G.vistas = G.vistas || {};
 
   const param = new URLSearchParams(location.search).get('i');
@@ -93,10 +93,10 @@
   const disponible = v => existe(v) && abre(v, p => G.puede(p), G.ses.es_admin, G.ses.mis_guias.length > 0);
   // El menú que vería otra persona. guia: true, false o null si no se sabe (entonces esas pestañas se marcan)
   G.vistaMenu = (permisos, { admin = false, guia = null, titulo = 'Así verá su menú' } = {}) => {
-    const p = new Set(permisos), tiene = x => admin || p.has(x), trabajo = G.trabajo([...p]), solo = trabajo.length > 0 && trabajo.every(x => x === 'ingreso.kiosco') && !admin, l = Object.values(G.vistas).filter(v => !v.oculta && existe(v) && abre(v, tiene, admin, guia !== false)).map(v => ({ v, siGuia: guia === null && !abre(v, tiene, admin, false) }));
+    const p = new Set(permisos), tiene = x => admin || p.has(x), trabajo = G.trabajo([...p]), solo = trabajo.length > 0 && trabajo.every(x => x === 'ingreso.kiosco') && !admin, l = Object.values(G.vistas).filter(v => !v.oculta && existe(v) && abre(v, tiene, admin, guia !== false)).map(v => ({ v, nota: guia === null && !abre(v, tiene, admin, false) ? 'Solo si es guía de un salón' : v.nota?.(tiene) }));
     const cartas = G.TARJETAS.filter(t => (!t.modulo || G.modulo(t.modulo)) && tiene(t.p)).map(t => h`<li data-p="inicio ${t.t}">${i(t.icono)}<b>${t.t}${t.todos && !tiene(t.todos) ? h`<small>${t.propio}</small>` : ''}</b></li>`), panel = h`<div class="cartas"><h4>En su Inicio</h4>${cartas.length ? h`<ul>${cartas}</ul>` : h`<p>Solo los avisos y sus pendientes.</p>`}</div>`;
     if (!trabajo.length && !admin) return h`<h4>${titulo}</h4><p>Todavía nada.</p>`; if (solo) return h`<h4>${titulo}</h4><p>Solo la pantalla del kiosco, sin menú.</p>`;
-    return h`<h4>${titulo}</h4>${GRUPOS.map(g => { const m = l.filter(x => (x.v.grupo || '') === g); return m.length ? h`<div>${g ? h`<h5>${g}</h5>` : ''}${m.map(({ v, siGuia }) => h`<span data-p="${v.titulo}">${i(v.icono)}<b>${v.titulo}${siGuia ? h`<small>Solo si es guía de un salón</small>` : ''}</b></span>`)}</div>` : ''; })}${panel}`;
+    return h`<h4>${titulo}</h4>${GRUPOS.map(g => { const m = l.filter(x => (x.v.grupo || '') === g); return m.length ? h`<div>${g ? h`<h5>${g}</h5>` : ''}${m.map(({ v, nota }) => h`<span data-p="${v.titulo}">${i(v.icono)}<b>${v.titulo}${nota ? h`<small>${nota}</small>` : ''}</b></span>`)}</div>` : ''; })}${panel}`;
   };
   // Vuelve a dibujar esa vista previa y resalta lo que acaba de aparecer
   G.pintarVistaMenu = (caja, ...a) => { const antes = new Set($$('[data-p]', caja).map(x => x.dataset.p)), estaba = caja.childElementCount > 0; G.pintar(caja, G.vistaMenu(...a)); if (estaba) $$('[data-p]', caja).forEach(x => x.classList.toggle('nueva', !antes.has(x.dataset.p))); };
@@ -111,7 +111,7 @@
     if (ses.tipo === 'estudiante') return G.portal(app);
     const previo = G.leerLocal('ciclo-' + ses.institucion.id, null); G.ciclo = ses.ciclos.find(c => c.id === previo && c.estado !== 'cerrado') || ses.ciclos.find(c => c.estado === 'activo') || ses.ciclos[0] || null;
     const trabajo = G.trabajo(ses.permisos); if (trabajo.length && trabajo.every(p => p === 'ingreso.kiosco')) return G.kiosco(app);
-    G.avisosAlEntrar(); armazon(); ruta(); if (!/^#?\/?(inicio)?$/.test(location.hash)) G.rpc('panel_inicio').then(p => { const n = (p.comunicados || []).filter(c => !c.leido).length + (p.permisos_por_revisar || []).length + (p.por_autorizar || []).length + (p.bloques_visto || []).length + (p.versiones || []).length + (p.solicitudes ? 1 : 0), t = $('#campana .punto'); if (t && n) { t.textContent = n; t.hidden = false; } }).catch(() => {});
+    G.avisosAlEntrar(); armazon(); ruta(); if (!/^#?\/?(inicio)?$/.test(location.hash)) G.rpc('panel_inicio').then(p => { const n = (p.comunicados || []).filter(c => !c.leido).length + (p.permisos_por_revisar || []).length + (p.por_autorizar || []).length + (p.bloques_visto || []).length + (p.labs_visto || []).length + (p.labs_por_autorizar || []).length + (p.versiones || []).length + (p.solicitudes ? 1 : 0), t = $('#campana .punto'); if (t && n) { t.textContent = n; t.hidden = false; } }).catch(() => {});
   }
   const sinRed = e => { G.pintar(app, h`<div class="entrada"><div class="entrada-caja"><h1>Sin conexión</h1><p class="lugar">${e.message}</p><button class="b b-1" type="button" data-a="otra">Reintentar</button></div></div>`); app._acciones = { otra: abrir }; };
   G.elegirCiclo = id => { G.ciclo = { ...(G.ses.ciclos.find(c => c.id === id) || {}), id }; G.guardarLocal('ciclo-' + G.ses.institucion.id, id); };
@@ -130,6 +130,7 @@
     inicio: 'panel resumen cumpleaños', perfil: 'pin claves contraseñas cambiar cuenta',
     estudiantes: 'alumnos excel importar listado fichas dpi padres madres encargados teléfonos códigos inscribir agregar acceso en línea', carnes: 'tarjetas códigos credenciales imprimir', solicitudes: 'solicitudes registro inscripciones alumnos autorizar aprobar',
     notas: 'calificaciones punteos cuadros', verificar: 'revisar calificaciones cuadros pendientes faltantes', boletas: 'calificaciones tarjetas libretas imprimir', bloques: 'bimestres unidades periodos autorizar publicar abrir cerrar visto bueno aprobar firmar',
+    'lab-notas': 'graduandos pregraduandos calificaciones punteos áreas recuperación', 'lab-boletas': 'graduandos pregraduandos calificaciones imprimir cuadro resultados', 'lab-aplicaciones': 'graduandos pregraduandos autorizar publicar abrir cerrar visto bueno aprobar firmar evaluaciones', 'lab-asignaciones': 'graduandos pregraduandos cursos áreas encargados evaluaciones notas mínimas agregar',
     asistencia: 'ausencias faltas tarde lista', 'asistencia-qr': 'cámara escanear lector código', 'reporte-asistencia': 'ausencias faltas mensual imprimir excel', 'permisos-estudiantes': 'alumnos ausencias salidas autorizar',
     incidencias: 'conducta comportamiento reportes faltas guía normativa', sanciones: 'conducta castigos suspensiones', faltas: 'conducta catálogo normativa', adecuaciones: 'curriculares apoyo', meritos: 'méritos puntos ranking canjes premios', recompensas: 'estrellas puntos premios catálogo',
     'asistencia-personal': 'entrada hora docentes maestros profesores reporte mensual', 'mis-permisos': 'solicitar ausencias igss', 'permisos-personal': 'ausencias igss docentes maestros profesores autorizar', kiosco: 'pin marcar entrada docentes maestros', personal: 'docentes maestros profesores cuentas accesos claves contraseñas administradores',
@@ -143,7 +144,7 @@
     for (const x of $('.menu nav').children) {
       if (x.tagName === 'H3') { grupo = x; x.hidden = q.length > 0; continue; }
       x.classList.remove('elegida'); x.hidden = q.length ? !q.every(p => (' ' + x.dataset.t).includes(p)) : 'extra' in x.dataset; if (x.hidden || !q.length) continue;
-      hay++; if (grupo) grupo.hidden = false; const t = ' ' + letras(x.title), n = !q.every(p => t.includes(p)) ? 1 - (' ' + x.dataset.t).indexOf(q[0]) / 1000 : t.startsWith(q[0]) ? 3 : 2; if (n > puntos) { puntos = n; mejor = x; }
+      hay++; if (grupo) grupo.hidden = false; const t = ' ' + letras(x.title), n = x.getAttribute('href') === '#/' + ps.join('-') ? 4 /* «notas» es Ingreso de notas, aunque otras empiecen con esa palabra */ : !q.every(p => t.includes(p)) ? 1 - (' ' + x.dataset.t).indexOf(q[0]) / 1000 : t.startsWith(q[0]) ? 3 : 2; if (n > puntos) { puntos = n; mejor = x; }
     }
     mejor?.classList.add('elegida'); const nada = $('#busca-nada'); nada.classList.toggle('oculto', hay > 0 || !q.length); nada.textContent = !q.length ? '' : hay ? `${G.pl(hay, 'opción', 'opciones')}. Enter abre ${mejor.title}.` : `Nada con “${c.value.trim()}”. Prueba con otra palabra.`;
   }
