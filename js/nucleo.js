@@ -63,6 +63,10 @@
   G.q = consulta => pedir(() => consulta); // la consulta se puede volver a enviar: cada espera hace una petición nueva
   // Trae todas las filas aunque pasen de 1000 (límite de Supabase por consulta)
   G.todo = async armar => { const r = []; for (let i = 0; ; i += 1000) { const p = await G.q(armar().range(i, i + 999)); r.push(...p); if (p.length < 1000) return r; } };
+  // Actividad inusual: lo que dice cada alerta, igual en Inicio y en Plataforma. Con la base anterior no hay ninguna
+  G.alertas = () => G.rpc('alertas_de_cuentas').catch(e => { if (e.codigo !== 'PGRST202') console.warn(e.message); return []; });
+  G.diceAlerta = x => (x.tipo === 'prohibido' ? `Intentó ${G.pl(x.veces, 'vez', 'veces')} usar funciones que son solo del personal. Fue rechazado y no cambió nada.` : `Envió unas ${x.veces.toLocaleString('es-GT')} solicitudes ${new Date(x.hasta) - new Date(x.desde) < 60000 ? 'en un minuto' : `entre ${G.momento(x.desde)} y ${G.hora(new Date(x.hasta).toTimeString())}`}, mucho más de lo normal.`);
+  G.bloquearPorAlerta = async x => { if (!await G.confirmar('Bloquear cuenta', `${x.nombre || 'La cuenta'} no podrá entrar y lo que tenga abierto deja de servir en este momento. Puedes desbloquearla después desde su ficha.`, 'Bloquear', true)) return false; await G.cuentas({ accion: 'desactivar', perfil_id: x.perfil_id }); await G.rpc('revisar_alerta', { p_id: x.id }); G.aviso('Cuenta bloqueada.'); return true; };
   G.cuentas = cuerpo => G.invocar(CONFIG.funcion || 'gestor-usuarios', cuerpo);
   G.invocar = async (cual, cuerpo, repetida) => {
     const { data, error } = await anotar(G.sb.functions.invoke(cual, { body: cuerpo }));
@@ -338,7 +342,7 @@
     aulas: () => guardado('aulas', () => G.q(G.sb.from('aulas').select('id,nombre,antes,unidas,horas,activa').order('nombre')).then(l => l.sort(porNombre)).catch(e => { if (/^(PGRST205|42P01)$/.test(e.codigo)) return null; throw e; })), // especiales. Nulo: la base todavía no tiene la lista (es del 28 de diciembre de 2026)
   };
   // Versión que necesita esta página y la que tiene la base (0 si es anterior a que existiera el número)
-  G.VERSION_BASE = 26; let version; G.versionBase = async () => { if (!version) try { version = await G.rpc('version_base'); } catch (e) { if (e.codigo !== 'PGRST202') return G.VERSION_BASE; version = 1; } return version; };
+  G.VERSION_BASE = 27; let version; G.versionBase = async () => { if (!version) try { version = await G.rpc('version_base'); } catch (e) { if (e.codigo !== 'PGRST202') return G.VERSION_BASE; version = 1; } return version; };
   // Si dos grados tienen el mismo número, primero el que continúa una carrera y después el que la empieza
   G.ordenarGrados = (l, niveles) => { const n = new Map(niveles.map((x, k) => [x.id, k])), sigue = new Set(l.map(g => g.siguiente_id)); return l.sort((a, b) => n.get(a.nivel_id) - n.get(b.nivel_id) || a.orden - b.orden || sigue.has(b.id) - sigue.has(a.id) || texto(a.nombre, b.nombre)); };
   G.trabajo = l => l.filter(p => !/^inicio\.|^horarios\.avisos$/.test(p)); // permisos que abren algo: los del panel y los avisos solo muestran
