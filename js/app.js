@@ -72,7 +72,7 @@
     // El cambio cierra la sesión actual: se entra de nuevo con la clave recién creada. Lo que la página pida mientras tanto espera a que termine
     let listo; G.cambiandoClave = new Promise(r => { listo = r; });
     try { await G.invocar(CONFIG.funcion || 'gestor-usuarios', { accion: 'mi_clave', clave: a, ...(actual ? { actual } : {}) }, true);
-      const { error } = await G.sb.auth.signInWithPassword({ email: G.correo, password: a }); listo(!error); if (!error) return true; } finally { listo(false); G.cambiandoClave = null; }
+      const { error } = await G.sb.auth.signInWithPassword({ email: G.correo, password: a }); const falta = !error && G.ses?.tipo === 'superadmin' && (await G.sb.rpc('mi_sesion')).data?.falta_codigo; listo(!error && !falta); if (!error && !falta) return true; } finally { listo(false); G.cambiandoClave = null; }
     await G.cerrarSesion(); entrada('Tu clave ya cambió. Entra de nuevo con la clave nueva.'); return false; };
   // Solo cierra la sesión de este equipo; las de otros equipos siguen abiertas
   G.cerrarSesion = async () => { G.saliendo = true; try { await G.sb.auth.signOut({ scope: 'local' }); } catch { /* */ } G.ses = null; G.correo = G.uid = ''; G.saliendo = false; };
@@ -81,6 +81,24 @@
     const c = window.supabase.createClient(G.cfg.url, G.cfg.llave, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'gestor-comprobar' } }), { error } = await c.auth.signInWithPassword({ email: G.correo, password: clave });
     if (!error) await c.auth.signOut({ scope: 'local' }).catch(() => {}); return error;
   };
+  // ---------- Verificación en dos pasos ----------
+  // El código lo comprueba Supabase, que entonces firma un pase nuevo; sin ese pase la base no entrega nada. Con varios teléfonos sirve el de cualquiera
+  G.telefonos = async () => { const { data, error } = await G.sb.auth.mfa.listFactors(); if (error) throw new Error(G.mensaje(error)); return data.all.filter(x => x.factor_type === 'totp'); };
+  G.campoCodigo = () => h`<div class="campo ancho"><label for="codigo">Código de 6 números</label><input id="codigo" name="codigo" class="codigo" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="7" required></div>`;
+  G.verificar = async (ids, escrito) => {
+    const code = String(escrito).replace(/\D/g, ''); if (code.length !== 6) throw new Error('El código tiene 6 números.'); let mal;
+    for (const factorId of ids) { const { error } = await G.sb.auth.mfa.challengeAndVerify({ factorId, code }); if (!error) return; mal = error; if (!/invalid totp/i.test(error.message)) break; }
+    throw new Error(/invalid totp/i.test(mal.message) ? 'Ese código no es correcto o ya cambió. Escribe el que se ve ahora; si sigue igual, revisa que el teléfono tenga la hora automática.' : /rate limit|too many/i.test(mal.message) ? 'Demasiados intentos. Espera unos minutos.' : G.mensaje(mal));
+  };
+  function pedirCodigo() {
+    G.pintar(app, h`<div class="entrada"><div class="entrada-caja"><img src="images/logo.png" alt=""><h1>Verificación en dos pasos</h1><p class="lugar">Abre tu app de autenticación y escribe el código de Gestor escolar.</p><form id="f-codigo" novalidate>${G.campoCodigo()}<p class="error" role="alert" hidden></p><button class="b b-1" type="submit">Continuar</button></form><div class="pie"><button type="button" class="enlace" data-a="salir">Entrar con otra cuenta</button></div><details class="pie-ayuda"><summary>No tengo mi teléfono</summary><p>Usa el otro teléfono que hayas registrado. Si no tienes ninguno, se quita desde tu proyecto de Supabase: los pasos están en <code>LEEME.md</code>, en «Si algo falla».</p></details></div></div>`);
+    const f = $('#f-codigo'), e = f.elements.codigo, c = $('.error', f); e.focus(); let va = false;
+    app._acciones = { salir: async () => { await G.cerrarSesion(); await entrada(); } };
+    const seguir = () => { if (va) return; va = true; return G.ocupar($('button[type=submit]', f), async () => {
+      c.hidden = true; try { await G.verificar((await G.telefonos()).filter(x => x.status === 'verified').map(x => x.id), e.value); } catch (x) { c.textContent = x.message; c.hidden = false; e.value = ''; e.focus(); return; } finally { va = false; }
+      await abrir(); }); };
+    f.onsubmit = ev => { ev.preventDefault(); seguir(); }; e.oninput = () => { if (e.value.replace(/\D/g, '').length === 6) seguir(); };
+  }
   function primeraClave(ses) {
     G.pintar(app, h`<div class="entrada"><div class="entrada-caja"><h1>Crea tu clave</h1><p class="lugar">Hola, ${ses.nombres || ses.nombre}. La clave que te dieron es temporal; escribe una que solo tú conozcas.</p><form id="f-clave" novalidate>${G.camposClave()}<p class="error" role="alert" hidden></p><button class="b b-1" type="submit">Guardar y entrar</button></form><div class="pie"><button type="button" class="enlace" data-a="salir">Salir</button></div></div></div>`);
     app._acciones = { salir: () => G.salir() };
@@ -105,7 +123,7 @@
   async function abrirSesion() {
     let ses; try { ses = await G.rpc('mi_sesion'); } catch (e) { if (e.red) return sinRed(e); if (e.codigo === 'PT401') await G.cerrarSesion(); return entrada(e.message); }
     if (ses.error) { await G.cerrarSesion(); return entrada(ses.error); }
-    const yo = (await G.sb.auth.getSession()).data.session?.user; G.correo = yo?.email || G.correo; G.uid = yo?.id || G.uid; G.ses = ses; if (ses.debe_cambiar_clave) return primeraClave(ses);
+    const yo = (await G.sb.auth.getSession()).data.session?.user; G.correo = yo?.email || G.correo; G.uid = yo?.id || G.uid; if (ses.falta_codigo) return pedirCodigo(); G.ses = ses; if (ses.debe_cambiar_clave) return primeraClave(ses);
     if (ses.tipo === 'superadmin') { vestir(null); return G.plataforma(app); }
     G.codigo = ses.institucion?.codigo || G.codigo; G.guardarLocal('institucion', G.codigo); vestir(ses.institucion);
     if (ses.tipo === 'estudiante') return G.portal(app);
